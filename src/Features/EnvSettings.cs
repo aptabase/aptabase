@@ -157,6 +157,9 @@ public class EnvSettings
     // scheme://host[:port] of BASE_URL. The OAuth issuer and the canonical resource identifier.
     public string Origin { get; private set; } = "";
 
+    public string TrustedClientIpHeader { get; private set; } = "";
+    public int TrustedProxyCount { get; private set; } = 1;
+
     public static EnvSettings Load()
     {
         var isDevelopment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development";
@@ -209,6 +212,9 @@ public class EnvSettings
             // On the container, the etc directory is mounted at ./etc
             // But during development, it's at ../etc
             EtcDirectoryPath = Directory.Exists("./etc") ? "./etc" : "../etc",
+
+            TrustedClientIpHeader = Get("TRUSTED_CLIENT_IP_HEADER").Trim(),
+            TrustedProxyCount = Math.Max(1, GetInt("TRUSTED_PROXY_COUNT"))
         };
     }
 
