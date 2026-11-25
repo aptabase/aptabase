@@ -41,9 +41,7 @@ public class BillingController : Controller
 
         var subs = await _billingQueries.GetUserSubscriptions(user);
         var sub = Subscription.PickEffective(subs);
-        var plan = sub is null
-            ? SubscriptionPlan.GetFreeVariant(await _billingQueries.GetUserFreeTierOrTrial(user))
-            : SubscriptionPlan.GetByVariantId(sub.VariantId);
+        var plan = await _billingQueries.ResolvePlan(user, sub);
 
         var state = (usage?.Count ?? 0) < plan.MonthlyEvents ? "OK" : "OVERUSE";
         
