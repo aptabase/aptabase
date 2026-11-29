@@ -9,6 +9,7 @@ import { IconAlertTriangle, IconCopy } from "@tabler/icons-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { twMerge } from "tailwind-merge";
+import { Snippet } from "./ApiAccess";
 import { Application } from "./apps";
 import { ServiceClient, useServiceClients } from "./query-api";
 
@@ -72,15 +73,15 @@ export function ServiceClients(props: Props) {
   return (
     <div className="space-y-8 max-w-[40rem]">
       <p className="text-sm text-muted-foreground">
-        For scripts, CI and dashboards that read this app's data without a person signing in. Each client gets an ID
-        and a secret and uses the OAuth client credentials grant.
+        For scripts, CI and dashboards that read this app's data without a person signing in. Create credentials (an
+        ID and a secret), exchange them for a short-lived token, then call the API with that token.
       </p>
 
       {issued && <IssuedSecretBox issued={issued} onDismiss={() => setIssued(undefined)} />}
 
       <form onSubmit={handleCreate} className="space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="text-lg font-medium">New service client</h3>
+          <h3 className="text-lg font-medium">New credentials</h3>
           {data.limit !== null && (
             <span className="text-sm text-muted-foreground">
               {liveCount} of {data.limit} used
@@ -97,7 +98,7 @@ export function ServiceClients(props: Props) {
           placeholder="Nightly report"
           disabled={atLimit}
           onChange={(e) => setName(e.target.value)}
-          description="A name to recognise this client by, such as the script or system that uses it."
+          description="A name to recognise them by, such as the script or system that uses them."
         />
         <ScopeCheckboxes scopes={allScopes} selected={scopes} disabled={atLimit} onChange={setScopes} />
         {error && (
@@ -107,7 +108,7 @@ export function ServiceClients(props: Props) {
         )}
         {atLimit && !error && (
           <p className="text-sm text-muted-foreground">
-            This app has reached its limit of service clients. Revoke one to create another.
+            This app has reached its limit of credentials. Revoke one to create another.
           </p>
         )}
         <div>
@@ -130,6 +131,33 @@ export function ServiceClients(props: Props) {
           ))}
         </ul>
       )}
+
+      <HowToUse appId={props.app.id} />
+    </div>
+  );
+}
+
+function HowToUse(props: { appId: string }) {
+  const origin = window.location.origin;
+  const tokenRequest = [
+    `curl -X POST ${origin}/oauth/token \\`,
+    `  -d grant_type=client_credentials \\`,
+    `  -d client_id=YOUR_CLIENT_ID \\`,
+    `  -d client_secret=YOUR_CLIENT_SECRET`,
+  ].join("\n");
+  const apiRequest = [
+    `curl "${origin}/api/v1/apps/${props.appId}/metrics?period=7d" \\`,
+    `  -H "Authorization: Bearer ACCESS_TOKEN"`,
+  ].join("\n");
+
+  return (
+    <div className="space-y-4">
+      <h3 className="text-lg font-medium">Using the credentials</h3>
+      <Snippet label="1. Get a token. It is valid for one hour, request a new one when it expires." value={tokenRequest} />
+      <Snippet label="2. Call the API with the access_token from the response" value={apiRequest} />
+      <p className="text-sm text-muted-foreground">
+        Other endpoints for this app: timeseries, breakdown, event-props, sessions and usage, under the same path.
+      </p>
     </div>
   );
 }
@@ -205,7 +233,7 @@ function ServiceClientItem(props: {
   };
 
   const revoke = () => {
-    if (!window.confirm(`Revoke service client '${client.name}'? This cannot be undone.`)) return;
+    if (!window.confirm(`Revoke the credentials '${client.name}'? This cannot be undone.`)) return;
 
     run(async () => {
       await request("DELETE", path);
