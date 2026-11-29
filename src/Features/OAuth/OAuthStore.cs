@@ -241,6 +241,10 @@ public class OAuthStore : IOAuthStore
             @"UPDATE oauth_grants SET secret_hash = @secretHash, secret_prefix = @secretPrefix, modified_at = now()
               WHERE id = @grantId AND kind = 'service' AND revoked_at IS NULL AND app_ids->>0 = @appId",
             new { grantId, appId, secretHash, secretPrefix }, cancellationToken: cancellationToken));
+
+        // Tokens carry the version of the secret they were issued with, so the gate has to
+        // see the new secret to turn the old tokens away.
+        Forget(grantId);
         return rows == 1;
     }
 

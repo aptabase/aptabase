@@ -14,6 +14,11 @@ public static class OAuthCrypto
 
     public static string Sha256Hex(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
 
+    // Ties a service client's access token to the secret it was issued with, so rotating the
+    // secret ends the tokens as well. A short hash of the stored secret hash: it changes
+    // with the secret and says nothing about it.
+    public static string SecretVersion(string secretHash) => Sha256Hex(secretHash)[..16];
+
     public static bool FixedTimeEquals(string a, string b)
         => CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(a), Encoding.UTF8.GetBytes(b));
 
@@ -42,6 +47,8 @@ public interface IOAuthTokenService
     public const int AccessTokenLifetimeSeconds = 3600;
     public const string ConsentCookieName = "oauth-consent";
     public static readonly TimeSpan ConsentLifetime = TimeSpan.FromMinutes(15);
+
+    const string SecretVersionClaim = "secret_version";
 
     string CreateAccessToken(OAuthGrant grant, string audience);
     TokenValidationParameters AccessTokenValidationParameters { get; }
@@ -108,6 +115,17 @@ public class OAuthTokenService : IOAuthTokenService
     public string CreateAccessToken(OAuthGrant grant, string audience)
     {
         var now = DateTime.UtcNow;
+        var claims = new Dictionary<string, object>
+        {
+            ["sub"] = grant.IsService ? grant.Id : grant.SubjectId,
+            ["client_id"] = grant.ClientId,
+            ["grant_id"] = grant.Id,
+            ["scope"] = grant.Scopes,
+            ["jti"] = NanoId.New(),
+        };
+        if (grant.IsService && grant.SecretHash is not null)
+            claims[IOAuthTokenService.SecretVersionClaim] = OAuthCrypto.SecretVersion(grant.SecretHash);
+
         return _handler.CreateToken(new SecurityTokenDescriptor
         {
             TokenType = AccessTokenType,
@@ -117,14 +135,7 @@ public class OAuthTokenService : IOAuthTokenService
             NotBefore = now,
             Expires = now.AddSeconds(IOAuthTokenService.AccessTokenLifetimeSeconds),
             SigningCredentials = _accessCredentials,
-            Claims = new Dictionary<string, object>
-            {
-                ["sub"] = grant.IsService ? grant.Id : grant.SubjectId,
-                ["client_id"] = grant.ClientId,
-                ["grant_id"] = grant.Id,
-                ["scope"] = grant.Scopes,
-                ["jti"] = NanoId.New(),
-            },
+            Claims = claims,
         });
     }
 

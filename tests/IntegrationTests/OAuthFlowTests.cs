@@ -366,4 +366,22 @@ public class OAuthFlowTests
         (await _oauth.ClientCredentialsRaw(clientId, secret)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         (await _oauth.ClientCredentialsRaw(clientId, newSecret)).StatusCode.Should().Be(HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task Rotating_A_Service_Client_Secret_Ends_Its_Access_Tokens()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+
+        var before = await _oauth.ClientCredentials(clientId, secret);
+        (await _oauth.Get("/api/v1/apps", before.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var rotate = await _fixture.UserA.Http.PostAsync($"/api/_apps/{app.Id}/clients/{clientId}/rotate", null);
+        var newSecret = (await rotate.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("clientSecret").GetString()!;
+
+        (await _oauth.Get("/api/v1/apps", before.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        var after = await _oauth.ClientCredentials(clientId, newSecret);
+        (await _oauth.Get("/api/v1/apps", after.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
 }
