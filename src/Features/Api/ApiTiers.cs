@@ -9,8 +9,8 @@ namespace Aptabase.Features.Api;
 /// </summary>
 public record ApiTier(string Name, long? MonthlyRequests, int? MaxWindowDays, int? MaxServiceClients)
 {
-    public static readonly ApiTier Free = new("Free", 100, 30, 1);
-    public static readonly ApiTier Starter = new("Starter", 2_000, 90, 3);
+    public static readonly ApiTier Free = new("Free", 1_000, 30, 1);
+    public static readonly ApiTier Starter = new("Starter", 5_000, 90, 3);
     public static readonly ApiTier Growth = new("Growth", 10_000, 365, 10);
     public static readonly ApiTier Scale = new("Scale", 50_000, null, 10);
     public static readonly ApiTier Unlimited = new("Unlimited", null, null, null);
