@@ -89,7 +89,7 @@ export function UserMenu(props: Props) {
               <Divider />
               <MenuItem href="/connected-apps">
                 <IconPlugConnected className="w-4 h-4" />
-                <span>Connected apps</span>
+                <span>API access</span>
               </MenuItem>
             </>
           )}
