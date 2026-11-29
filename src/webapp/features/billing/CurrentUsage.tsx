@@ -1,5 +1,4 @@
-import { PingSignal } from "@components/PingSignal";
-import { twMerge } from "tailwind-merge";
+import { UsageBar } from "@components/UsageBar";
 
 const months = [
   "January",
@@ -21,41 +20,21 @@ type Props = {
   year: number;
   usage: number;
   quota: number;
-  state: "OK" | "OVERUSE";
-  // What is being counted, "events" unless said otherwise
+  // What is being counted, events unless said otherwise
   title?: string;
   unit?: string;
 };
 
-const colors = {
-  OK: "bg-primary",
-  OVERUSE: "bg-destructive",
-};
-
 export function CurrentUsage(props: Props) {
-  const percentage = (props.usage / props.quota) * 100;
-
   return (
-    <div className="flex flex-col h-full justify-between">
-      <div className="flex items-center mb-1 justify-between">
-        <span>{props.title ?? "Usage"}</span>
+    <div className="flex flex-col h-full justify-between gap-2">
+      <div className="flex items-center justify-between">
+        <span>{props.title ?? "Events"}</span>
         <span className="text-sm text-muted-foreground">
-          {months[props.month - 1]} / {props.year}
+          {months[props.month - 1]} {props.year}
         </span>
       </div>
-      <div className="space-y-1">
-        <div className="text-sm flex items-center space-x-1">
-          <span>{props.usage.toLocaleString()}</span>
-          <span className="text-muted-foreground">
-            / {props.quota.toLocaleString()} {props.unit ?? "events"} ({percentage.toFixed(2)}
-            %)
-          </span>
-          {props.state === "OVERUSE" && <PingSignal color="warning" size="xs" />}
-        </div>
-        <div className="overflow-hidden rounded bg-accent">
-          <div className={twMerge("h-2 rounded", colors[props.state])} style={{ width: `${Math.min(percentage, 100)}%` }} />
-        </div>
-      </div>
+      <UsageBar used={props.usage} allowance={props.quota} unit={props.unit ?? "events"} />
     </div>
   );
 }
