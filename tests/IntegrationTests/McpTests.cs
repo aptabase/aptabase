@@ -67,6 +67,30 @@ public class McpTests
         clientInfo = new { name = "integration-tests", version = "1.0" },
     };
 
+    // A grant that used up its minute of queries must still be able to connect: an agent
+    // that cannot even list the tools reports the server as broken instead of rate limited.
+    [Fact]
+    public async Task A_rate_limited_grant_can_still_connect()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+        var tokens = await _oauth.ClientCredentials(clientId, secret);
+
+        // Stay inside one clock minute, the limiter's window
+        if (DateTime.UtcNow.Second > 50)
+            await Task.Delay(TimeSpan.FromSeconds(61 - DateTime.UtcNow.Second));
+
+        for (var i = 0; i < Aptabase.Features.Api.ApiLimits.RequestsPerMinute; i++)
+            (await _oauth.Get("/api/v1/apps", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await _oauth.Get("/api/v1/apps", tokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
+        (await Rpc(tokens.AccessToken, "tools/call", new { name = "list_apps", arguments = new { } })).StatusCode.Should().Be((HttpStatusCode)429);
+
+        var init = await ReadResult(await Rpc(tokens.AccessToken, "initialize", Initialize));
+        init.GetProperty("serverInfo").GetProperty("name").GetString().Should().Be("aptabase");
+        (await Rpc(tokens.AccessToken, "tools/list")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Initialize_And_List_The_Eight_Tools()
     {
@@ -111,7 +135,7 @@ public class McpTests
         ToolJson(breakdown).GetProperty("data").GetArrayLength().Should().Be(0);
 
         var usage = ToolJson(await CallTool(tokens.AccessToken, "get_usage", new { appId = mine.Id }));
-        usage.GetProperty("data").GetProperty("api").GetProperty("allowance").GetInt64().Should().Be(100);
+        usage.GetProperty("data").GetProperty("api").GetProperty("allowance").GetInt64().Should().Be(1_000);
     }
 
     [Fact]

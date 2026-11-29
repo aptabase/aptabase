@@ -35,8 +35,13 @@ public static class ApiPrincipalExtensions
 /// </summary>
 public class ApiLimits
 {
-    public const int RequestsPerMinute = 60;
-    public const int ConcurrentQueriesPerGrant = 2;
+    public const int RequestsPerMinute = 120;
+    public const int ConcurrentQueriesPerGrant = 4;
+
+    // MCP protocol messages (connecting, listing tools, the event stream) run no query.
+    // They get a bucket of their own so that a grant that used up its minute can still
+    // connect, and a client stuck in a reconnect loop is still stopped.
+    public const int ProtocolRequestsPerMinute = 600;
 
     // App-access denials per subject in a ten-minute window: slow down at the first
     // threshold, revoke the offending user grant at the second
@@ -49,10 +54,17 @@ public class ApiLimits
 
     /// <summary>Counts a request. False when the grant is over its rate limit; the out value is seconds until the window ends.</summary>
     public bool TryCountRequest(string grantId, out int retryAfterSeconds)
+        => TryCount(grantId, RequestsPerMinute, out retryAfterSeconds);
+
+    /// <summary>Counts an MCP protocol message, which is limited apart from queries.</summary>
+    public bool TryCountProtocolRequest(string grantId, out int retryAfterSeconds)
+        => TryCount($"{grantId}:protocol", ProtocolRequestsPerMinute, out retryAfterSeconds);
+
+    private bool TryCount(string key, int limit, out int retryAfterSeconds)
     {
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var window = now / 60;
-        var updated = _requests.AddOrUpdate(grantId, _ => (window, 1), (_, c) => c.Window == window ? (window, c.Count + 1) : (window, 1));
+        var updated = _requests.AddOrUpdate(key, _ => (window, 1), (_, c) => c.Window == window ? (window, c.Count + 1) : (window, 1));
 
         if (_requests.Count > 100_000)
         {
@@ -61,7 +73,7 @@ public class ApiLimits
         }
 
         retryAfterSeconds = (int)(60 - now % 60);
-        return updated.Count <= RequestsPerMinute;
+        return updated.Count <= limit;
     }
 
     public bool TryEnterQuery(string grantId)
@@ -165,7 +177,13 @@ public class ApiGate
             return;
         }
 
-        if (!_limits.TryCountRequest(grant.Id, out var retryAfter))
+        var mcp = await ReadMcpMessage(context);
+
+        var withinLimit = mcp.IsProtocol
+            ? _limits.TryCountProtocolRequest(grant.Id, out var retryAfter)
+            : _limits.TryCountRequest(grant.Id, out retryAfter);
+
+        if (!withinLimit)
         {
             await TooManyRequests(context, retryAfter, $"Rate limit of {ApiLimits.RequestsPerMinute} requests per minute exceeded.");
             return;
@@ -188,7 +206,10 @@ public class ApiGate
             return;
         }
 
-        var missingScope = await FindMissingToolScope(context, grant);
+        // An MCP tool call for which the token lacks the scope is answered at the HTTP level,
+        // with the challenge that tells the client which scope to ask for. Returning a tool
+        // error instead would leave the client with no way to start a step-up authorization.
+        var missingScope = mcp.Tool is not null && McpTools.RequiredScopes.TryGetValue(mcp.Tool, out var scope) && !grant.HasScope(scope) ? scope : null;
         if (missingScope is not null)
         {
             context.Response.StatusCode = 403;
@@ -201,34 +222,54 @@ public class ApiGate
         await _next(context);
     }
 
-    // An MCP tool call for which the token lacks the scope is answered at the HTTP level,
-    // with the challenge that tells the client which scope to ask for. Returning a tool
-    // error instead would leave the client with no way to start a step-up authorization.
-    private static async Task<string?> FindMissingToolScope(HttpContext context, OAuthGrant grant)
+    /// <summary>What an MCP request is: a tool call, by name, or a protocol message that runs no query.</summary>
+    public readonly record struct McpMessage(bool IsProtocol, string? Tool);
+
+    /// <summary>
+    /// Classifies a parsed JSON-RPC message. Only a single message that names a method other
+    /// than tools/call is a protocol message. Anything else, a batch included, counts as a query.
+    /// </summary>
+    public static McpMessage ClassifyMcpMessage(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return default;
+
+        // A response or a notification acknowledgement from the client carries no method
+        if (!root.TryGetProperty("method", out var method) || method.ValueKind != JsonValueKind.String)
+            return new McpMessage(true, null);
+
+        if (method.GetString() != "tools/call")
+            return new McpMessage(true, null);
+
+        return root.TryGetProperty("params", out var parameters) && parameters.ValueKind == JsonValueKind.Object
+            && parameters.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
+            ? new McpMessage(false, name.GetString())
+            : default;
+    }
+
+    // When in doubt a request counts as a query: the default value is "not protocol, no tool"
+    private static async Task<McpMessage> ReadMcpMessage(HttpContext context)
     {
         var request = context.Request;
-        if (!HttpMethods.IsPost(request.Method) || !request.Path.StartsWithSegments("/mcp"))
-            return null;
+        if (!request.Path.StartsWithSegments("/mcp"))
+            return default;
 
-        if (request.ContentLength is null or > 64 * 1024)
-            return null;
+        // The event stream and the session teardown
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsDelete(request.Method))
+            return new McpMessage(true, null);
+
+        if (!HttpMethods.IsPost(request.Method) || request.ContentLength is null or > 64 * 1024)
+            return default;
 
         request.EnableBuffering();
         try
         {
             using var document = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("method", out var method) || method.GetString() != "tools/call"
-                || !root.TryGetProperty("params", out var parameters) || parameters.ValueKind != JsonValueKind.Object
-                || !parameters.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String)
-                return null;
-
-            return McpTools.RequiredScopes.TryGetValue(name.GetString()!, out var scope) && !grant.HasScope(scope) ? scope : null;
+            return ClassifyMcpMessage(document.RootElement);
         }
         catch (JsonException)
         {
-            return null;
+            return default;
         }
         finally
         {
