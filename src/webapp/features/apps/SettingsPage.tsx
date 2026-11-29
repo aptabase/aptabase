@@ -3,13 +3,12 @@ import { Page, PageHeading } from "@components/Page";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@components/Tabs";
 import { useCurrentApp } from "@features/apps";
 import { Navigate } from "react-router-dom";
-import { AppApiUsage } from "./AppApiUsage";
+import { ApiAccess } from "./ApiAccess";
 import { AppSharing } from "./AppSharing";
 import { DangerZone } from "./DangerZone";
 import { GeneralSettings } from "./GeneralSettings";
 import { OwnershipTransfer } from "./OwnershipTransfer";
 import { useAppApiUsage, useServiceClients } from "./query-api";
-import { ServiceClients } from "./ServiceClients";
 
 Component.displayName = "SettingsPage";
 export function Component() {
@@ -22,7 +21,7 @@ export function Component() {
 
   if (!app) return <Navigate to="/" />;
 
-  // API usage is the only section a shared user can see. Without it there is
+  // API access is the only section a shared user can see. Without it there is
   // nothing to show, so the page behaves as it always did for non-owners.
   if (!isOwner) {
     if (usage.isLoading) return <LoadingState />;
@@ -32,12 +31,12 @@ export function Component() {
       <Page title={`${app.name} - Settings`}>
         <PageHeading title="Settings" subtitle="Other settings are available only to the application owner" />
 
-        <Tabs defaultValue="api-usage" className="mt-8">
+        <Tabs defaultValue="api-access" className="mt-8">
           <TabsList>
-            <TabsTrigger value="api-usage">API usage</TabsTrigger>
+            <TabsTrigger value="api-access">API access</TabsTrigger>
           </TabsList>
-          <TabsContent value="api-usage">
-            <AppApiUsage app={app} />
+          <TabsContent value="api-access">
+            <ApiAccess app={app} canManageCredentials={false} />
           </TabsContent>
         </Tabs>
       </Page>
@@ -52,8 +51,7 @@ export function Component() {
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="sharing">Sharing</TabsTrigger>
-          {clients.data && <TabsTrigger value="service-clients">Service clients</TabsTrigger>}
-          {usage.data && <TabsTrigger value="api-usage">API usage</TabsTrigger>}
+          {usage.data && <TabsTrigger value="api-access">API access</TabsTrigger>}
           <TabsTrigger value="ownership">Ownership Transfer</TabsTrigger>
           <TabsTrigger value="danger">Danger Zone</TabsTrigger>
         </TabsList>
@@ -63,14 +61,9 @@ export function Component() {
         <TabsContent value="sharing">
           <AppSharing app={app} />
         </TabsContent>
-        {clients.data && (
-          <TabsContent value="service-clients">
-            <ServiceClients app={app} />
-          </TabsContent>
-        )}
         {usage.data && (
-          <TabsContent value="api-usage">
-            <AppApiUsage app={app} />
+          <TabsContent value="api-access">
+            <ApiAccess app={app} canManageCredentials={!!clients.data} />
           </TabsContent>
         )}
         <TabsContent value="ownership">
