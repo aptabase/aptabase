@@ -1,5 +1,6 @@
 import { ErrorState } from "@components/ErrorState";
 import { LoadingState } from "@components/LoadingState";
+import { UsageBar } from "@components/UsageBar";
 import { formatRecent, formatUtcDate } from "@features/oauth/scopes";
 import { Application } from "./apps";
 import { useAppApiUsage } from "./query-api";
@@ -17,16 +18,17 @@ export function AppApiUsage(props: Props) {
 
   return (
     <div className="space-y-4 max-w-3xl">
-      <p className="text-sm text-muted-foreground">
-        {data.allowance !== null ? (
-          <>
-            {(data.remaining ?? 0).toLocaleString()} of {data.allowance.toLocaleString()} requests left this month for
-            the owner's account. Resets on {formatUtcDate(data.resetsAt)}.
-          </>
-        ) : (
-          "No monthly limit."
-        )}
-      </p>
+      {data.allowance !== null ? (
+        <div className="space-y-1">
+          <UsageBar used={data.used} allowance={data.allowance} unit="API requests" />
+          <p className="text-sm text-muted-foreground">
+            {(data.remaining ?? 0).toLocaleString()} left for the owner's account, across all of their apps. Resets on{" "}
+            {formatUtcDate(data.resetsAt)} (UTC).
+          </p>
+        </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">No monthly limit.</p>
+      )}
 
       <div>
         <h3 className="text-lg font-medium mb-2">This month</h3>
