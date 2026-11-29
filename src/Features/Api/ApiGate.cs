@@ -314,6 +314,16 @@ public class ApiGate
         if (!jwt.TryGetClaim("client_id", out var clientIdClaim) || clientIdClaim.Value != grant.ClientId)
             return null;
 
+        // A service client's token dies with the secret it was issued for: someone who
+        // rotates a secret believes it leaked, and a token minted with it leaked too.
+        if (grant.IsService)
+        {
+            if (grant.SecretHash is null
+                || !jwt.TryGetClaim(IOAuthTokenService.SecretVersionClaim, out var versionClaim)
+                || versionClaim.Value != OAuthCrypto.SecretVersion(grant.SecretHash))
+                return null;
+        }
+
         return grant;
     }
 
