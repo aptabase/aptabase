@@ -4,7 +4,8 @@ import { LoadingState } from "@components/LoadingState";
 import { Page, PageHeading } from "@components/Page";
 import { formatPeriod } from "@fns/format-date";
 import { useState } from "react";
-import { ApiUsageCard } from "./ApiUsageCard";
+import { twMerge } from "tailwind-merge";
+import { ApiUsageByApp, ApiUsageCard, useBillingApiUsage } from "./ApiUsageCard";
 import { CurrentPlan } from "./CurrentPlan";
 import { CurrentUsage } from "./CurrentUsage";
 import { DeleteAccountModal } from "./DeleteAccountModal";
@@ -36,48 +37,34 @@ function Body(props: { billing: BillingInfo; historical: BillingHistoricalUsage[
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const openDeleteModal = () => setShowDeleteModal(true);
   const closeDeleteModal = () => setShowDeleteModal(false);
+  const { data: apiUsage } = useBillingApiUsage();
 
   return (
     <>
+      {/* The plan on its own row, then the two monthly allowances side by side. Without the
+          query API there is one allowance, so the plan and the events share a row. */}
       <div className="grid lg:grid-cols-2 items-stretch gap-4">
-        <div className="border rounded-md p-4 min-h-[6rem]">
+        <div className={twMerge("border rounded-md p-4 min-h-[6rem]", apiUsage && "lg:col-span-2")}>
           <CurrentPlan billing={props.billing} />
         </div>
         <div className="border rounded-md p-4 min-h-[6rem]">
           <CurrentUsage
             month={props.billing.month}
             year={props.billing.year}
-            state={props.billing.state}
             usage={props.billing.usage}
             quota={props.billing.plan.monthlyEvents}
           />
         </div>
-      </div>
-      <ApiUsageCard />
-      <div>
-        <p>Monthly Usage</p>
-
-        <div className="h-60 mt-4">
-          <MonthlyUsageChart
-            dates={props.historical.map((x) => formatPeriod("month", x.date))}
-            events={props.historical.map((x) => x.events)}
-            state={props.billing.state}
-            quota={props.billing.plan.monthlyEvents}
-          />
-        </div>
-
-        <div className="flex items-center justify-end text-xs text-muted-foreground gap-4 mt-2 mr-4">
-          <div className="space-x-1">
-            <div className="bg-success w-2 h-2 rounded-full inline-block" />
-            <span>Limit</span>
+        {apiUsage && (
+          <div className="border rounded-md p-4 min-h-[6rem]">
+            <ApiUsageCard usage={apiUsage} />
           </div>
-
-          <div className="space-x-1">
-            <div className="bg-primary w-2 h-2 rounded-full inline-block" />
-            <span>Usage</span>
-          </div>
-        </div>
+        )}
       </div>
+
+      <EventsChart billing={props.billing} historical={props.historical} />
+
+      {apiUsage && <ApiUsageByApp usage={apiUsage} />}
 
       <div className="mt-12">
         <PageHeading title="Danger Zone" subtitle="Be careful with these actions" />
@@ -94,6 +81,35 @@ function Body(props: { billing: BillingInfo; historical: BillingHistoricalUsage[
 
       <DeleteAccountModal open={showDeleteModal} onClose={closeDeleteModal} />
     </>
+  );
+}
+
+function EventsChart(props: { billing: BillingInfo; historical: BillingHistoricalUsage[] }) {
+  return (
+    <div>
+      <p>Monthly events</p>
+
+      <div className="h-60 mt-4">
+        <MonthlyUsageChart
+          dates={props.historical.map((x) => formatPeriod("month", x.date))}
+          events={props.historical.map((x) => x.events)}
+          state={props.billing.state}
+          quota={props.billing.plan.monthlyEvents}
+        />
+      </div>
+
+      <div className="flex items-center justify-end text-xs text-muted-foreground gap-4 mt-2 mr-4">
+        <div className="space-x-1">
+          <div className="bg-success w-2 h-2 rounded-full inline-block" />
+          <span>Limit</span>
+        </div>
+
+        <div className="space-x-1">
+          <div className="bg-primary w-2 h-2 rounded-full inline-block" />
+          <span>Usage</span>
+        </div>
+      </div>
+    </div>
   );
 }
 
