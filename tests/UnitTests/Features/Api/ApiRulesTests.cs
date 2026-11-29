@@ -34,7 +34,7 @@ public class ApiRulesTests
 
         var tier = ApiTier.FromPlan(freePlan);
         tier.Should().Be(ApiTier.Free);
-        tier.MonthlyRequests.Should().Be(100);
+        tier.MonthlyRequests.Should().Be(1_000);
         tier.MaxWindowDays.Should().Be(30);
         tier.MaxServiceClients.Should().Be(1);
     }
@@ -184,7 +184,7 @@ public class ApiRulesTests
     }
 
     [Fact]
-    public void Rate_limit_allows_sixty_requests_a_minute_per_grant()
+    public void Rate_limit_is_per_grant_and_per_minute()
     {
         var limits = new ApiLimits();
 
@@ -195,12 +195,39 @@ public class ApiRulesTests
     }
 
     [Fact]
-    public void Two_queries_in_flight_per_grant()
+    public void Protocol_messages_do_not_use_up_the_query_rate_limit()
     {
         var limits = new ApiLimits();
 
-        limits.TryEnterQuery("g").Should().BeTrue();
-        limits.TryEnterQuery("g").Should().BeTrue();
+        Enumerable.Range(0, ApiLimits.RequestsPerMinute).All(_ => limits.TryCountRequest("g", out var _)).Should().BeTrue();
+        limits.TryCountRequest("g", out _).Should().BeFalse();
+
+        // A grant that used up its minute can still connect
+        Enumerable.Range(0, ApiLimits.ProtocolRequestsPerMinute).All(_ => limits.TryCountProtocolRequest("g", out var _)).Should().BeTrue();
+        limits.TryCountProtocolRequest("g", out _).Should().BeFalse("a reconnect loop is still stopped");
+    }
+
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}""", true, null)]
+    [InlineData("""{"jsonrpc":"2.0","method":"notifications/initialized"}""", true, null)]
+    [InlineData("""{"jsonrpc":"2.0","id":2,"method":"tools/list"}""", true, null)]
+    [InlineData("""{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_metrics","arguments":{}}}""", false, "get_metrics")]
+    [InlineData("""{"jsonrpc":"2.0","id":3,"method":"tools/call"}""", false, null)]
+    [InlineData("""[{"jsonrpc":"2.0","id":1,"method":"initialize"}]""", false, null)]
+    public void Only_a_single_non_tool_message_is_a_protocol_message(string json, bool isProtocol, string? tool)
+    {
+        var message = ApiGate.ClassifyMcpMessage(System.Text.Json.JsonDocument.Parse(json).RootElement);
+
+        message.IsProtocol.Should().Be(isProtocol);
+        message.Tool.Should().Be(tool);
+    }
+
+    [Fact]
+    public void Concurrent_queries_are_capped_per_grant()
+    {
+        var limits = new ApiLimits();
+
+        Enumerable.Range(0, ApiLimits.ConcurrentQueriesPerGrant).All(_ => limits.TryEnterQuery("g")).Should().BeTrue();
         limits.TryEnterQuery("g").Should().BeFalse();
         limits.TryEnterQuery("other").Should().BeTrue();
 

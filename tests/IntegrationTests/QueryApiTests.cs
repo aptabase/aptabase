@@ -254,10 +254,10 @@ public class QueryApiTests
 
         (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics?period=7d", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // Put the owner one request short of the Free allowance of 100
+        // Put the owner one request short of the Free allowance of 1,000
         using (var cn = _fixture.GetService<IDbContext>().Connection)
             await cn.ExecuteAsync(
-                "UPDATE api_grant_usage SET requests = 99 - (SELECT COALESCE(SUM(requests), 0) FROM api_grant_usage WHERE owner_id = @ownerId AND grant_id <> @clientId) WHERE grant_id = @clientId",
+                "UPDATE api_grant_usage SET requests = 999 - (SELECT COALESCE(SUM(requests), 0) FROM api_grant_usage WHERE owner_id = @ownerId AND grant_id <> @clientId) WHERE grant_id = @clientId",
                 new { ownerId, clientId });
 
         (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics?period=14d", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -267,7 +267,7 @@ public class QueryApiTests
         refused.Headers.RetryAfter.Should().NotBeNull();
         var body = await refused.Content.ReadFromJsonAsync<JsonElement>();
         body.GetProperty("error").GetString().Should().Be("quota_exceeded");
-        body.GetProperty("allowance").GetInt64().Should().Be(100);
+        body.GetProperty("allowance").GetInt64().Should().Be(1_000);
         body.GetProperty("remaining").GetInt64().Should().Be(0);
 
         // A question somebody asked in the last few minutes is still answered, and not counted
@@ -277,7 +277,7 @@ public class QueryApiTests
         {
             var total = await cn.ExecuteScalarAsync<long>("SELECT SUM(requests) FROM api_grant_usage WHERE owner_id = @ownerId", new { ownerId });
             var rejected = await cn.ExecuteScalarAsync<long>("SELECT SUM(rejected) FROM api_grant_usage WHERE owner_id = @ownerId", new { ownerId });
-            total.Should().Be(100);
+            total.Should().Be(1_000);
             rejected.Should().Be(1);
             await cn.ExecuteAsync("UPDATE api_grant_usage SET requests = 0 WHERE owner_id = @ownerId", new { ownerId });
         }
@@ -298,7 +298,7 @@ public class QueryApiTests
         var asOwner = await _fixture.UserA.Http.GetFromJsonAsync<JsonElement>($"/api/_apps/{app.Id}/api-usage");
         asOwner.GetProperty("isOwner").GetBoolean().Should().BeTrue();
         asOwner.GetProperty("clients").GetArrayLength().Should().Be(2);
-        asOwner.GetProperty("allowance").GetInt64().Should().Be(100);
+        asOwner.GetProperty("allowance").GetInt64().Should().Be(1_000);
 
         var asShared = await _fixture.UserB.Http.GetAsync($"/api/_apps/{app.Id}/api-usage");
         asShared.StatusCode.Should().Be(HttpStatusCode.OK);
@@ -309,7 +309,7 @@ public class QueryApiTests
 
         // The tool reports the same numbers the page does
         var usage = await _oauth.GetJson($"/api/v1/apps/{app.Id}/usage", service.AccessToken);
-        usage.GetProperty("data").GetProperty("api").GetProperty("allowance").GetInt64().Should().Be(100);
+        usage.GetProperty("data").GetProperty("api").GetProperty("allowance").GetInt64().Should().Be(1_000);
         usage.GetProperty("data").GetProperty("api").GetProperty("app_requests_this_month").GetInt64().Should().BeGreaterThanOrEqualTo(2);
 
         var stranger = await _fixture.UserB.CreateApp(Guid.NewGuid().ToString());
