@@ -9,14 +9,15 @@ type Props = {
 
 // A monthly allowance as a bar. It turns to the warning colour from 80% and to the
 // destructive colour once the allowance is used up, and says so in words as well, since
-// colour alone does not carry the state.
+// colour alone does not carry the state. The bar is a native <progress>, styled by
+// .usage-bar in styles/index.css.
 export function UsageBar(props: Props) {
   const ratio = props.allowance > 0 ? props.used / props.allowance : 1;
   const percentage = Math.min(Math.round(ratio * 100), 100);
   const exhausted = props.used >= props.allowance;
   const nearLimit = !exhausted && ratio >= 0.8;
 
-  const barColor = exhausted ? "bg-destructive" : nearLimit ? "bg-warning" : "bg-primary";
+  const state = exhausted ? "exhausted" : nearLimit ? "warning" : "ok";
   const label = `${props.used.toLocaleString()} of ${props.allowance.toLocaleString()} ${props.unit} used this month`;
 
   return (
@@ -33,17 +34,14 @@ export function UsageBar(props: Props) {
           {exhausted ? "Limit reached" : `${percentage}%`}
         </span>
       </div>
-      <div
-        role="progressbar"
+      <progress
+        className="usage-bar"
+        data-state={state}
+        max={100}
+        value={percentage}
         aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-valuenow={percentage}
         aria-valuetext={exhausted ? `${label}. Limit reached.` : `${percentage}%`}
-        className="h-2 overflow-hidden rounded bg-accent"
-      >
-        <div className={twMerge("h-full rounded", barColor)} style={{ width: `${percentage}%` }} />
-      </div>
+      />
     </div>
   );
 }
