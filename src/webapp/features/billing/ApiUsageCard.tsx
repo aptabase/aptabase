@@ -1,7 +1,7 @@
+import { UsageBar } from "@components/UsageBar";
 import { formatUtcDate } from "@features/oauth/scopes";
 import { getOptional } from "@fns/query-api";
 import { useQuery } from "@tanstack/react-query";
-import { twMerge } from "tailwind-merge";
 
 type BillingApiUsage = {
   tier: string;
@@ -24,9 +24,6 @@ export function ApiUsageCard() {
 
   if (!data) return null;
 
-  const percentage = data.allowance ? Math.min((data.used / data.allowance) * 100, 100) : 0;
-  const exhausted = data.allowance !== null && data.used >= data.allowance;
-
   return (
     <div className="border rounded-md p-4">
       <div className="flex items-center mb-1 justify-between">
@@ -35,17 +32,7 @@ export function ApiUsageCard() {
       </div>
 
       {data.allowance !== null ? (
-        <div className="space-y-1">
-          <div className="text-sm">
-            {data.used.toLocaleString()} of {data.allowance.toLocaleString()} API requests used this month
-          </div>
-          <div className="overflow-hidden rounded bg-accent">
-            <div
-              className={twMerge("h-2 rounded", exhausted ? "bg-destructive" : "bg-primary")}
-              style={{ width: `${percentage}%` }}
-            />
-          </div>
-        </div>
+        <UsageBar used={data.used} allowance={data.allowance} unit="API requests" />
       ) : (
         <div className="text-sm">{data.used.toLocaleString()} API requests this month, no limit</div>
       )}
