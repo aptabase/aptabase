@@ -55,10 +55,24 @@ public class ResolveAppKeyAttributeTests
         _nextCalled.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData('S')]
+    [InlineData(null)]
+    public async Task Should_Run_Action_For_Soft_Locked_App(char? lockLevel)
+    {
+        SetupApp("A-DEV-000", new Application { Id = "APP-1", LockReason = 'O', LockLevel = lockLevel });
+        var context = CreateContext("A-DEV-000");
+
+        await _sut.OnResourceExecutionAsync(context, Next(context));
+
+        context.Result.Should().BeNull();
+        _nextCalled.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Should_Return_200_And_Record_Rejection_Without_Running_Action_For_Locked_App()
     {
-        SetupApp("A-DEV-000", new Application { Id = "APP-1", LockReason = 'T' });
+        SetupApp("A-DEV-000", new Application { Id = "APP-1", LockReason = 'T', LockLevel = 'H' });
         var context = CreateContext("A-DEV-000");
 
         await _sut.OnResourceExecutionAsync(context, Next(context));
@@ -111,7 +125,7 @@ public class ResolveAppKeyAttributeTests
     [Fact]
     public async Task Error_Endpoint_Should_Return_400_For_Locked_App()
     {
-        SetupApp("A-DEV-000", new Application { Id = "APP-1", LockReason = 'T' });
+        SetupApp("A-DEV-000", new Application { Id = "APP-1", LockReason = 'T', LockLevel = 'H' });
         var context = CreateContext("A-DEV-000");
 
         await new ResolveErrorAppKeyAttribute().OnResourceExecutionAsync(context, Next(context));

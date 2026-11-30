@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Aptabase.Features.Apps;
+using Aptabase.Features.Billing;
 using Microsoft.Extensions.Caching.Memory;
 
 namespace Aptabase.Features.Ingestion;
@@ -17,7 +18,8 @@ public class CachedApplication
     public CachedApplication(Application app)
     {
         Id = app.Id;
-        IsLocked = app.LockReason.HasValue;
+        // Only a hard lock drops events; a soft lock just hides the dashboard
+        IsLocked = LockLevel.IsHard(app.LockReason, app.LockLevel);
     }
 
     public static CachedApplication Empty => new CachedApplication();

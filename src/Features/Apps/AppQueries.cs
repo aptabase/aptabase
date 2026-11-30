@@ -12,6 +12,10 @@ public class Application
     public bool HasEvents { get; set; } = false;
     public bool HasOwnership { get; set; } = false;
     public char? LockReason { get; set; }
+    // 'S' hides the dashboard, 'H' also drops incoming events, see LockLevel. Read by ingestion
+    // only, and left out of API responses.
+    [System.Text.Json.Serialization.JsonIgnore]
+    public char? LockLevel { get; set; }
 }
 
 public interface IAppQueries
@@ -35,7 +39,7 @@ public class AppQueries : IAppQueries
         var cmd = new CommandDefinition(@"
             SELECT a.id, a.name, a.icon_path, 
                    a.app_key, a.has_events, 
-                   u.lock_reason
+                   u.lock_reason, u.lock_level
             FROM apps a
             INNER JOIN users u
             ON u.id = a.owner_id

@@ -19,6 +19,9 @@ public class UserQuota
     public string[] AppIds { get; set; } = Array.Empty<string>();
     public long? FreeQuota { get; set; }
     public long? VariantID { get; set; }
+    // Null when the account is not locked, LockLevel.Soft when it is soft locked for overuse
+    public char? LockLevel { get; set; }
+    public DateTime? LastOveruseAt { get; set; }
 
     public long GetQuota()
     {
