@@ -1,7 +1,13 @@
+import { Button } from "@components/Button";
 import { IconAlertTriangle } from "@tabler/icons-react";
+import { Link } from "react-router-dom";
 
 type Props = {
   reason: string;
+  // Adds the way out: a button to the billing page for the owner, and how to reach us when
+  // the lock looks wrong. Off on the home page, where the whole card is already a link.
+  showActions?: boolean;
+  isOwner?: boolean;
 };
 
 const titles: Record<string, string> = {
@@ -26,6 +32,21 @@ export function AppLockedContent(props: Props) {
       <div>
         <p className="text-center">{title}</p>
         <p className="text-center text-muted-foreground">{description}</p>
+        {props.showActions && (
+          <div className="flex flex-col items-center gap-3 mt-4">
+            {props.isOwner && (
+              <Button asChild size="sm">
+                <Link to="/billing">Go to Billing</Link>
+              </Button>
+            )}
+            <p className="text-center text-muted-foreground text-sm">
+              Still locked after upgrading? Email{" "}
+              <a className="underline hover:text-foreground" href="mailto:hi@aptabase.com">
+                hi@aptabase.com
+              </a>
+            </p>
+          </div>
+        )}
       </div>
     </>
   );
