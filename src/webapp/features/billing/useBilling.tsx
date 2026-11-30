@@ -2,6 +2,17 @@ import { UseQueryResult, useQuery } from "@tanstack/react-query";
 import { api } from "@fns/api";
 import { isBillingEnabled } from "@features/env";
 
+export type BillingSubscription = {
+  id: number;
+  status: string;
+  endsAt?: string;
+  planName: string;
+  monthlyEvents: number;
+  monthlyPrice: number;
+  // The subscription the account's plan comes from
+  current: boolean;
+};
+
 export type BillingInfo = {
   usage: number;
   month: number;
@@ -11,6 +22,7 @@ export type BillingInfo = {
     status: string;
     endsAt: string;
   };
+  subscriptions?: BillingSubscription[];
   plan: {
     name: string;
     monthlyPrice: number;

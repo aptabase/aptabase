@@ -1,6 +1,7 @@
 /*
 Possible statuses:
 - active
+- on_trial
 - cancelled
 - expired
 - paused
@@ -10,6 +11,7 @@ Possible statuses:
 
 const statuses: Record<string, [string, string]> = {
   active: ["Active", "text-success"],
+  on_trial: ["Trial", "text-success"],
   cancelled: ["Cancelled", "text-destructive"],
   expired: ["Expired", "text-destructive"],
   paused: ["Paused", "text-primary"],

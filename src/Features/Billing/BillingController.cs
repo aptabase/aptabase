@@ -30,8 +30,9 @@ public class BillingController : Controller
             app_ids = appIds,
         }, cancellationToken);
 
-        var sub = await _billingQueries.GetUserSubscription(user);
-        var plan = sub is null || sub.Status == "expired" 
+        var subs = await _billingQueries.GetUserSubscriptions(user);
+        var sub = Subscription.PickEffective(subs);
+        var plan = sub is null
             ? SubscriptionPlan.GetFreeVariant(await _billingQueries.GetUserFreeTierOrTrial(user))
             : SubscriptionPlan.GetByVariantId(sub.VariantId);
 
@@ -48,6 +49,21 @@ public class BillingController : Controller
                 sub.Status,
                 sub.EndsAt,
             } : null,
+            // Every subscription the account holds; Current marks the one the plan comes from
+            Subscriptions = subs.Select(s =>
+            {
+                var subPlan = SubscriptionPlan.FindByVariantId(s.VariantId);
+                return new
+                {
+                    s.Id,
+                    s.Status,
+                    s.EndsAt,
+                    PlanName = subPlan?.Name ?? "Unknown plan",
+                    MonthlyEvents = subPlan?.MonthlyEvents ?? 0,
+                    MonthlyPrice = subPlan?.MonthlyPrice ?? 0,
+                    Current = s.Id == sub?.Id,
+                };
+            }),
             Plan = plan
         });
     }
@@ -76,10 +92,15 @@ public class BillingController : Controller
     }
 
     [HttpPost("/api/_billing/portal")]
-    public async Task<IActionResult> GeneratePortalUrl(CancellationToken cancellationToken)
+    public async Task<IActionResult> GeneratePortalUrl([FromQuery] long? subscriptionId, CancellationToken cancellationToken)
     {
         var user = this.GetCurrentUserIdentity();
-        var sub = await _billingQueries.GetUserSubscription(user);
+        var subs = await _billingQueries.GetUserSubscriptions(user);
+
+        // A specific subscription when the account holds several, otherwise the one in effect
+        var sub = subscriptionId.HasValue
+            ? subs.FirstOrDefault(s => s.Id == subscriptionId.Value)
+            : Subscription.PickEffective(subs);
 
         if (sub is null)
         {

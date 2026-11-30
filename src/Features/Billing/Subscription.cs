@@ -12,6 +12,36 @@ public class Subscription
     public DateTime? EndsAt { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime ModifiedAt { get; set; }
+
+    // Whether the subscription grants its plan at the given moment: one that is being paid for,
+    // or a cancelled one that has not reached the end of the period already paid for.
+    public bool IsInEffect(DateTime now)
+    {
+        return Status switch
+        {
+            "active" or "on_trial" => true,
+            "cancelled" => EndsAt is null || EndsAt > now,
+            _ => false,
+        };
+    }
+
+    public static Subscription? PickEffective(IEnumerable<Subscription> subscriptions)
+        => PickEffective(subscriptions, DateTime.UtcNow);
+
+    // An account can hold more than one subscription: a second checkout, one bought from another
+    // provider, or a new one bought while the old one runs down after being cancelled. This is
+    // the one that decides the plan: one in effect before any other, then the larger monthly
+    // allowance, then the most recent. Expired subscriptions never count.
+    public static Subscription? PickEffective(IEnumerable<Subscription> subscriptions, DateTime now)
+    {
+        return subscriptions
+            .Where(s => s.Status != "expired")
+            .OrderByDescending(s => s.IsInEffect(now))
+            .ThenByDescending(s => SubscriptionPlan.FindByVariantId(s.VariantId)?.MonthlyEvents ?? 0)
+            .ThenByDescending(s => s.CreatedAt)
+            .ThenByDescending(s => s.Id)
+            .FirstOrDefault();
+    }
 }
 
 public class FreeSubscription
@@ -50,10 +80,15 @@ public class SubscriptionPlan
         throw new InvalidOperationException("No free subscription found");
     }
 
+    public static SubscriptionPlan? FindByVariantId(long variantId)
+    {
+        return ProductionPlans.FirstOrDefault(plan => plan.VariantId == variantId)
+            ?? DevelopmentPlans.FirstOrDefault(plan => plan.VariantId == variantId);
+    }
+
     public static SubscriptionPlan GetByVariantId(long variantId)
     {
-        return ProductionPlans.FirstOrDefault(plan => plan.VariantId == variantId) 
-            ?? DevelopmentPlans.FirstOrDefault(plan => plan.VariantId == variantId)
+        return FindByVariantId(variantId)
             ?? throw new InvalidOperationException($"Subscription Variant not found for ID {variantId}");
     }
 
