@@ -45,10 +45,23 @@ public class OveruseNotificationCronJob : BackgroundService
                             var perc = usage * 1.0 / quota;
                             _logger.LogInformation("User {UserId} has used {Usage} ({Perc:P}) out of {Quota} events.", user.Id, usage, perc, quota);
 
-                            var (subject, templateName) = GetSubjectTemplateName(perc);
-                            if (string.IsNullOrEmpty(templateName) || string.IsNullOrEmpty(subject))
-                                continue; // No need to send notification
+                            var action = OveruseRules.Decide(usage, quota, user.LockLevel, user.LastOveruseAt, DateTime.UtcNow);
+                            if (action == OveruseAction.None)
+                                continue;
 
+                            // The lock does not wait on the e-mail: it is applied even if the notice was already sent
+                            if (action == OveruseAction.SoftLock)
+                            {
+                                _logger.LogInformation("User {UserId} has reached the limit, locking the dashboard.", user.Id);
+                                await _billingQueries.LockForOveruse(user.Id, LockLevel.Soft);
+                            }
+                            else if (action == OveruseAction.HardLock)
+                            {
+                                _logger.LogInformation("User {UserId} is over the limit again or 20% beyond it, pausing ingestion.", user.Id);
+                                await _billingQueries.LockForOveruse(user.Id, LockLevel.Hard);
+                            }
+
+                            var (subject, templateName) = GetSubjectTemplateName(action);
                             var cacheKey = $"OveruseNotification.{user.Id}.{templateName}.{DateTime.UtcNow.Year}-{DateTime.UtcNow.Month.ToString().PadLeft(2, '0')}";
                             if (await _cache.Exists(cacheKey))
                                 continue; // Already sent notification
@@ -59,12 +72,6 @@ public class OveruseNotificationCronJob : BackgroundService
                                 { "quota", quota.ToString("N0") },
                                 { "url", _env.SelfBaseUrl },
                             }, cancellationToken);
-
-                            if (usage >= quota)
-                            {
-                                _logger.LogInformation("User {UserId} has reached the limit, pausing ingestion.", user.Id);
-                                await _billingQueries.LockUser(user.Id, "O");
-                            }
 
                             await _cache.Set(cacheKey, DateTime.UtcNow.ToString("o"), TimeSpan.FromDays(10));
                         }
@@ -87,14 +94,12 @@ public class OveruseNotificationCronJob : BackgroundService
         }
     }
 
-    private static (string?, string?) GetSubjectTemplateName(double perc)
+    // A soft and a hard lock send the same notice, once per month
+    private static (string, string) GetSubjectTemplateName(OveruseAction action) => action switch
     {
-        if (perc >= 1)
-            return ("ACTION REQUIRED: Event ingestion paused", "UsageLevel100");
-        if (perc >= 0.9)
-            return ("WARNING: You have used 90% of your monthly limit, incoming events will be dropped soon", "UsageLevel90");
-        if (perc >= 0.8)
-            return ("You have used 80% of your monthly limit, incoming events will be dropped soon", "UsageLevel80");
-        return (null, null);
-    }
+        OveruseAction.SoftLock or OveruseAction.HardLock => ("ACTION REQUIRED: Event ingestion paused", "UsageLevel100"),
+        OveruseAction.Warn90 => ("WARNING: You have used 90% of your monthly limit, incoming events will be dropped soon", "UsageLevel90"),
+        OveruseAction.Warn80 => ("You have used 80% of your monthly limit, incoming events will be dropped soon", "UsageLevel80"),
+        _ => throw new ArgumentOutOfRangeException(nameof(action)),
+    };
 }

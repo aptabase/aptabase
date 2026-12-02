@@ -92,7 +92,7 @@ public class LemonSqueezyWebhookController : Controller
         }
 
         await _db.Connection.ExecuteAsync(
-            @"UPDATE users SET lock_reason = null WHERE id = @ownerId",
+            @"UPDATE users SET lock_reason = null, lock_level = null, locked_at = null WHERE id = @ownerId",
             new { ownerId }
         );
 
@@ -107,6 +107,20 @@ public class LemonSqueezyWebhookController : Controller
         }
         else
         {
+            // A new subscription or a switch of plan wipes the overuse history, so the next time
+            // the account goes over its limit it starts with a soft lock again. A renewal or any
+            // other update of the same plan keeps it.
+            var storedVariantId = await _db.Connection.QueryFirstOrDefaultAsync<long?>(
+                @"SELECT variant_id FROM subscriptions WHERE id = @subId",
+                new { subId });
+
+            if (storedVariantId != body.VariantID)
+            {
+                await _db.Connection.ExecuteAsync(
+                    @"UPDATE users SET last_overuse_at = null WHERE id = @ownerId",
+                    new { ownerId });
+            }
+
             await _db.Connection.ExecuteAsync(
                 @"INSERT INTO subscriptions
                     (id, owner_id, customer_id, product_id, variant_id, status, ends_at)

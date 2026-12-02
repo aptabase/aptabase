@@ -13,7 +13,8 @@ public interface IBillingQueries
     Task<FreeSubscription> GetUserFreeTierOrTrial(UserIdentity user);
     Task<string[]> GetOwnedAppIds(UserIdentity user);
     Task<int> LockUsersWithExpiredTrials();
-    Task<int> LockUser(string userId, string reason);
+    Task<int> HardLockUsersWithLongExpiredTrials();
+    Task<int> LockForOveruse(string userId, char level);
     Task<int> UnlockOveruseAccounts();
     Task<IEnumerable<BillingUsageByApp>> GetBillingUsageByApp(int year, int month);
     Task<IEnumerable<UserQuota>> GetUserQuotaForApps(string[] appIds);
@@ -68,6 +69,8 @@ public class BillingQueries : IBillingQueries
         return await _queryClient.NamedQueryAsync<BillingUsageByApp>("billing_usage_per_app__v1", new { period }, default);
     }
 
+    // The accounts the overuse job acts on: those not locked, and those soft locked for overuse,
+    // which can still be hard locked.
     // One row per account, whatever number of subscriptions it holds. Joining the subscriptions
     // here used to return an account once per plan, and the smaller plan could lock an account
     // that was paying for the larger one.
@@ -78,13 +81,16 @@ public class BillingQueries : IBillingQueries
                      u.email AS email,
                      u.name AS name,
                      ARRAY_AGG(a.id) as app_ids,
-                     u.free_quota
+                     u.free_quota,
+                     CASE WHEN u.lock_reason IS NULL THEN NULL ELSE 'S' END AS lock_level,
+                     u.last_overuse_at
               FROM users u
               INNER JOIN apps a
               ON a.owner_id = u.id
               AND a.id = ANY(@appIds)
               WHERE u.lock_reason IS NULL
-              GROUP BY u.id, u.email, u.name, u.free_quota", new { appIds })).ToArray();
+              OR (u.lock_reason = 'O' AND COALESCE(u.lock_level, 'S') = 'S')
+              GROUP BY u.id, u.email, u.name, u.free_quota, u.lock_reason, u.last_overuse_at", new { appIds })).ToArray();
 
         var subscriptions = await _db.Connection.QueryAsync<Subscription>(
             @"SELECT * FROM subscriptions
@@ -122,11 +128,12 @@ public class BillingQueries : IBillingQueries
         return users.ToArray();
     }
 
+    // An expired trial starts as a soft lock
     public async Task<int> LockUsersWithExpiredTrials()
     {
         var count = await _db.Connection.ExecuteAsync(
             @"UPDATE users u
-              SET lock_reason = 'T'
+              SET lock_reason = 'T', lock_level = 'S', locked_at = now()
               WHERE u.free_quota IS NULL
               AND u.free_trial_ends_at <= now()
               AND u.lock_reason IS NULL
@@ -134,15 +141,38 @@ public class BillingQueries : IBillingQueries
         return count;
     }
 
-    public async Task<int> LockUser(string userId, string reason)
+    // ...and turns hard once it has been in place for a month without a subscription
+    public async Task<int> HardLockUsersWithLongExpiredTrials()
     {
         return await _db.Connection.ExecuteAsync(
-            @"UPDATE users SET lock_reason = @reason WHERE id = @userId",
-            new { userId, reason });
+            @"UPDATE users u
+              SET lock_level = 'H'
+              WHERE u.lock_reason = 'T'
+              AND COALESCE(u.lock_level, 'S') = 'S'
+              AND u.locked_at <= now() - interval '1 month'
+              AND NOT EXISTS (SELECT 1 FROM subscriptions s WHERE s.owner_id = u.id)");
     }
 
+    // Applies only to an account that is not locked, or is locked for overuse already, so a
+    // trial lock is never overwritten
+    public async Task<int> LockForOveruse(string userId, char level)
+    {
+        return await _db.Connection.ExecuteAsync(
+            @"UPDATE users
+              SET lock_reason = 'O',
+                  lock_level = @level,
+                  locked_at = CASE WHEN lock_reason = 'O' AND lock_level = @level THEN locked_at ELSE now() END,
+                  last_overuse_at = now()
+              WHERE id = @userId
+              AND (lock_reason IS NULL OR lock_reason = 'O')",
+            new { userId, level = level.ToString() });
+    }
+
+    // Start of the month: both soft and hard overuse locks are lifted. last_overuse_at stays,
+    // it is what tells the overuse job that an account was over its limit the month before.
     public async Task<int> UnlockOveruseAccounts()
     {
-        return await _db.Connection.ExecuteAsync(@"UPDATE users SET lock_reason = NULL WHERE lock_reason = 'O'");
+        return await _db.Connection.ExecuteAsync(
+            @"UPDATE users SET lock_reason = NULL, lock_level = NULL, locked_at = NULL WHERE lock_reason = 'O'");
     }
 }

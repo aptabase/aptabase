@@ -43,7 +43,7 @@ export function Component() {
   if (app.lockReason) {
     return (
       <TeaserDashboardContainer app={app}>
-        <AppLockedContent reason={app.lockReason} />
+        <AppLockedContent reason={app.lockReason} showActions isOwner={app.hasOwnership} />
       </TeaserDashboardContainer>
     );
   }

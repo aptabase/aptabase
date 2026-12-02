@@ -28,6 +28,9 @@ public class TrialExpiredCronJob : BackgroundService
                     _logger.LogInformation("Searching for users with expired trial.");
                     var count = await _billingQueries.LockUsersWithExpiredTrials();
                     _logger.LogInformation("Locked {count} users with expired trial.", count);
+
+                    var hardCount = await _billingQueries.HardLockUsersWithLongExpiredTrials();
+                    _logger.LogInformation("Paused ingestion for {count} users whose trial expired over a month ago.", hardCount);
                 }
             }
             catch (OperationCanceledException)

@@ -121,7 +121,7 @@ public class IngestionTests
         var app = await owner.CreateApp(Guid.NewGuid().ToString());
 
         var db = _fixture.GetService<IDbContext>();
-        await SetOwnerLockReason(db, app.Id, 'O');
+        await SetOwnerLock(db, app.Id, 'O', 'H');
 
         // SDKs that retry every non-2xx response must see success, or they re-send these events forever
         var client = new IngestionClient(_fixture.CreateClient(), app.AppKey);
@@ -134,16 +134,16 @@ public class IngestionTests
         await _eventWritter.FlushEvents();
 
         // Stats are hidden while the owner is locked, so unlock to check nothing was recorded
-        await SetOwnerLockReason(db, app.Id, null);
+        await SetOwnerLock(db, app.Id, null, null);
         var count = await owner.CountEvents(app.Id, "24h");
         count.Should().Be(0);
     }
 
-    private static Task SetOwnerLockReason(IDbContext db, string appId, char? lockReason)
+    private static Task SetOwnerLock(IDbContext db, string appId, char? lockReason, char? lockLevel)
     {
         return db.Connection.ExecuteAsync(
-            "UPDATE users SET lock_reason = @lockReason WHERE id = (SELECT owner_id FROM apps WHERE id = @appId)",
-            new { appId, lockReason });
+            "UPDATE users SET lock_reason = @lockReason, lock_level = @lockLevel WHERE id = (SELECT owner_id FROM apps WHERE id = @appId)",
+            new { appId, lockReason, lockLevel });
     }
 
     [Theory]
