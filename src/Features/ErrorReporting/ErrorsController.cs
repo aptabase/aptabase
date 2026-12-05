@@ -67,15 +67,16 @@ public class ErrorsController : ControllerBase
         // Missing, unknown and locked App-Keys were already rejected by ResolveErrorAppKey, before the body was parsed
         var app = ResolveAppKeyAttribute.GetApp(HttpContext);
 
-        // Enforce the per-app error quota (atomically increments the counter).
-        // Disabled by default; enable via ERROR_QUOTA_ENABLED once quota tiers are finalized.
+        // Enforce the account's error quota, shared by all of the owner's apps (increments this
+        // app's counter). Like every plan limit, it applies wherever billing is on, so a
+        // self-hosted install has none.
         //
         // Exhaustion returns 403, NOT 429: deployed SDKs (e.g. aptabase-maui) treat 429 as
         // retryable and would re-send the same queued error every 30 seconds until the monthly
         // reset, while any other 4xx is logged and dropped client-side. 403 makes SDKs drop the
         // report (matching how billing overuse locks are handled), and 429 stays reserved for
         // the per-IP rate limiter, where retrying IS appropriate.
-        if (_env.ErrorQuotaEnabled)
+        if (_env.IsBillingEnabled)
         {
             // Short-TTL "quota exhausted" cache: once the quota is known to be gone, a
             // crash-storming fleet shouldn't cost one Postgres UPDATE attempt per rejected
@@ -89,7 +90,7 @@ public class ErrorsController : ControllerBase
                 return StatusCode(403, new { error = "Error quota exceeded" });
             }
 
-            var withinQuota = await _db.TryConsumeErrorQuota(app.Id, cancellationToken);
+            var withinQuota = await _db.TryConsumeErrorQuota(app.Id, ErrorReportingQueries.MonthlyErrorsPerAccount, cancellationToken);
             if (!withinQuota)
             {
                 _memoryCache.Set(quotaCacheKey, true, QuotaExhaustedCacheDuration);

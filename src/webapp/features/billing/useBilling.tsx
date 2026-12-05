@@ -23,6 +23,11 @@ export type BillingInfo = {
     endsAt: string;
   };
   subscriptions?: BillingSubscription[];
+  // The account's monthly error allowance
+  errors?: {
+    usage: number;
+    quota: number;
+  };
   plan: {
     name: string;
     monthlyPrice: number;

@@ -39,16 +39,16 @@ public class ErrorsControllerQuotaTests
     }
 
     [Fact]
-    public async Task Should_Skip_Quota_Check_When_Quota_Is_Disabled()
+    public async Task Should_Skip_Quota_Check_When_Billing_Is_Off()
     {
-        var controller = CreateController(errorQuotaEnabled: false);
+        var controller = CreateController(billingEnabled: false);
 
         var result = await controller.PostError(CreateValidBody(), default);
 
         result.Should().BeOfType<AcceptedResult>();
         _buffer.Verify(b => b.Add(ref It.Ref<TrackingError>.IsAny), Times.Once());
 
-        // Quota disabled must mean zero Postgres round-trips
+        // Without billing (self-hosted) there is no quota, so zero Postgres round-trips
         _db.VerifyNoOtherCalls();
     }
 
@@ -56,7 +56,7 @@ public class ErrorsControllerQuotaTests
     public async Task Should_Return_403_Without_Touching_Database_When_Exhaustion_Is_Cached()
     {
         _memoryCache.Set($"ERROR-QUOTA-EXHAUSTED-{AppId}", true);
-        var controller = CreateController(errorQuotaEnabled: true);
+        var controller = CreateController(billingEnabled: true);
 
         var result = await controller.PostError(CreateValidBody(), default);
 
@@ -72,7 +72,7 @@ public class ErrorsControllerQuotaTests
     public async Task Should_Not_Reject_Other_Apps_When_One_App_Is_Exhausted()
     {
         _memoryCache.Set("ERROR-QUOTA-EXHAUSTED-SOME-OTHER-APP", true);
-        var controller = CreateController(errorQuotaEnabled: true);
+        var controller = CreateController(billingEnabled: true);
 
         // This app has no cached exhaustion, so the controller must fall through to the real
         // quota check (i.e. the other app's cache entry does not short-circuit this app).
@@ -90,14 +90,14 @@ public class ErrorsControllerQuotaTests
         _db.VerifyGet(d => d.Connection, Times.AtLeastOnce());
     }
 
-    private ErrorsController CreateController(bool errorQuotaEnabled)
+    private ErrorsController CreateController(bool billingEnabled)
     {
         var controller = new ErrorsController(
             _buffer.Object,
             _piiSanitizer.Object,
             _errorQueryClient.Object,
             _db.Object,
-            CreateEnvSettings(errorQuotaEnabled),
+            CreateEnvSettings(billingEnabled),
             _memoryCache,
             Mock.Of<ILogger<ErrorsController>>())
         {
@@ -110,13 +110,14 @@ public class ErrorsControllerQuotaTests
     }
 
     // EnvSettings can only be populated from environment variables (EnvSettings.Load), so
-    // tests create an instance via its private constructor and flip the single flag needed.
-    private static EnvSettings CreateEnvSettings(bool errorQuotaEnabled)
+    // tests create an instance via its private constructor. The quota applies wherever billing
+    // is on, which a development environment has and a self-hosted one (the default) does not.
+    private static EnvSettings CreateEnvSettings(bool billingEnabled)
     {
         var env = (EnvSettings)Activator.CreateInstance(typeof(EnvSettings), nonPublic: true)!;
         typeof(EnvSettings)
-            .GetProperty(nameof(EnvSettings.ErrorQuotaEnabled))!
-            .SetValue(env, errorQuotaEnabled);
+            .GetProperty(nameof(EnvSettings.IsDevelopment))!
+            .SetValue(env, billingEnabled);
         return env;
     }
 
