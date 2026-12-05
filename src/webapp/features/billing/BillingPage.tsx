@@ -4,6 +4,7 @@ import { LoadingState } from "@components/LoadingState";
 import { Page, PageHeading } from "@components/Page";
 import { formatPeriod } from "@fns/format-date";
 import { useState } from "react";
+import { twMerge } from "tailwind-merge";
 import { CurrentPlan } from "./CurrentPlan";
 import { CurrentUsage } from "./CurrentUsage";
 import { DeleteAccountModal } from "./DeleteAccountModal";
@@ -35,15 +36,18 @@ function Body(props: { billing: BillingInfo; historical: BillingHistoricalUsage[
   const [showDeleteModal, setShowDeleteModal] = useState(false);
   const openDeleteModal = () => setShowDeleteModal(true);
   const closeDeleteModal = () => setShowDeleteModal(false);
+  const errors = props.billing.errors;
 
   return (
     <>
+      {/* With an error allowance the plan takes its own row and the two allowances sit side by side */}
       <div className="grid lg:grid-cols-2 items-stretch gap-4">
-        <div className="border rounded-md p-4 min-h-[6rem]">
+        <div className={twMerge("border rounded-md p-4 min-h-[6rem]", errors && "lg:col-span-2")}>
           <CurrentPlan billing={props.billing} />
         </div>
         <div className="border rounded-md p-4 min-h-[6rem]">
           <CurrentUsage
+            title={errors ? "Events" : undefined}
             month={props.billing.month}
             year={props.billing.year}
             state={props.billing.state}
@@ -51,6 +55,19 @@ function Body(props: { billing: BillingInfo; historical: BillingHistoricalUsage[
             quota={props.billing.plan.monthlyEvents}
           />
         </div>
+        {errors && (
+          <div className="border rounded-md p-4 min-h-[6rem]">
+            <CurrentUsage
+              title="Errors"
+              unit="errors"
+              month={props.billing.month}
+              year={props.billing.year}
+              state={errors.usage >= errors.quota ? "OVERUSE" : "OK"}
+              usage={errors.usage}
+              quota={errors.quota}
+            />
+          </div>
+        )}
       </div>
       <div>
         <p>Monthly Usage</p>

@@ -1,5 +1,7 @@
+using Aptabase.Data;
 using Aptabase.Features.Authentication;
 using Aptabase.Features.Billing.LemonSqueezy;
+using Aptabase.Features.ErrorReporting;
 using Aptabase.Features.Stats;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,9 +14,11 @@ public class BillingController : Controller
     private readonly IQueryClient _queryClient;
     private readonly IBillingQueries _billingQueries;
     private readonly LemonSqueezyClient _lsClient;
+    private readonly IDbContext _db;
 
-    public BillingController(IBillingQueries billingQueries, LemonSqueezyClient lsClient, IQueryClient queryClient)
+    public BillingController(IBillingQueries billingQueries, LemonSqueezyClient lsClient, IQueryClient queryClient, IDbContext db)
     {
+        _db = db ?? throw new ArgumentNullException(nameof(db));
         _billingQueries = billingQueries ?? throw new ArgumentNullException(nameof(billingQueries));
         _lsClient = lsClient ?? throw new ArgumentNullException(nameof(lsClient));
         _queryClient = queryClient ?? throw new ArgumentNullException(nameof(queryClient));
@@ -64,7 +68,13 @@ public class BillingController : Controller
                     Current = s.Id == sub?.Id,
                 };
             }),
-            Plan = plan
+            Plan = plan,
+            // The account's monthly error allowance
+            Errors = new
+            {
+                Usage = await _db.GetErrorUsage(user.Id, cancellationToken),
+                Quota = ErrorReportingQueries.MonthlyErrorsPerAccount,
+            }
         });
     }
 

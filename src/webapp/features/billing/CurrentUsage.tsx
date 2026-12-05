@@ -22,6 +22,9 @@ type Props = {
   usage: number;
   quota: number;
   state: "OK" | "OVERUSE";
+  // What is being counted, "events" unless said otherwise
+  title?: string;
+  unit?: string;
 };
 
 const colors = {
@@ -35,7 +38,7 @@ export function CurrentUsage(props: Props) {
   return (
     <div className="flex flex-col h-full justify-between">
       <div className="flex items-center mb-1 justify-between">
-        <span>Usage</span>
+        <span>{props.title ?? "Usage"}</span>
         <span className="text-sm text-muted-foreground">
           {months[props.month - 1]} / {props.year}
         </span>
@@ -44,13 +47,13 @@ export function CurrentUsage(props: Props) {
         <div className="text-sm flex items-center space-x-1">
           <span>{props.usage.toLocaleString()}</span>
           <span className="text-muted-foreground">
-            / {props.quota.toLocaleString()} events ({percentage.toFixed(2)}
+            / {props.quota.toLocaleString()} {props.unit ?? "events"} ({percentage.toFixed(2)}
             %)
           </span>
           {props.state === "OVERUSE" && <PingSignal color="warning" size="xs" />}
         </div>
         <div className="overflow-hidden rounded bg-accent">
-          <div className={twMerge("h-2 rounded", colors[props.state])} style={{ width: `${percentage}%` }} />
+          <div className={twMerge("h-2 rounded", colors[props.state])} style={{ width: `${Math.min(percentage, 100)}%` }} />
         </div>
       </div>
     </div>
