@@ -81,7 +81,8 @@ public class LemonSqueezyWebhookController : Controller
             return BadRequest(new { message = "Event body is null" });
         }
 
-        var subId = Convert.ToInt64(ev.Data.Id);
+        // Stored as text, next to the Stripe ids. Parsed first so that only a number gets in.
+        var subId = Convert.ToInt64(ev.Data.Id).ToString();
         var ownerId = ev.Meta.CustomData["user_id"];
 
         if (string.IsNullOrEmpty(ownerId))
@@ -123,9 +124,9 @@ public class LemonSqueezyWebhookController : Controller
 
             await _db.Connection.ExecuteAsync(
                 @"INSERT INTO subscriptions
-                    (id, owner_id, customer_id, product_id, variant_id, status, ends_at)
+                    (id, provider, owner_id, customer_id, product_id, variant_id, status, ends_at)
                 VALUES
-                    (@subId, @ownerId, @customerId, @productId, @variantId, @status, @endsAt)
+                    (@subId, @provider, @ownerId, @customerId, @productId, @variantId, @status, @endsAt)
                 ON CONFLICT (id) 
                 DO UPDATE SET product_id = @productId,
                             variant_id = @variantId,
@@ -135,8 +136,9 @@ public class LemonSqueezyWebhookController : Controller
             new
             {
                 subId,
+                provider = BillingProvider.LemonSqueezy,
                 ownerId,
-                customerId = body.CustomerID,
+                customerId = body.CustomerID.ToString(),
                 productId = body.ProductID,
                 variantId = body.VariantID,
                 status = body.Status,

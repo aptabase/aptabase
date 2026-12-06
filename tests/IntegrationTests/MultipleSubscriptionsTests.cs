@@ -46,7 +46,7 @@ public class MultipleSubscriptionsTests
             billing.GetProperty("subscription").GetProperty("status").GetString().Should().Be("active");
 
             var listed = billing.GetProperty("subscriptions").EnumerateArray()
-                .ToDictionary(s => s.GetProperty("id").GetInt64(), s => s);
+                .ToDictionary(s => long.Parse(s.GetProperty("id").GetString()!), s => s);
             listed.Keys.Should().BeEquivalentTo([activeId, cancelledId]);
             listed[activeId].GetProperty("current").GetBoolean().Should().BeTrue();
             listed[cancelledId].GetProperty("current").GetBoolean().Should().BeFalse();
@@ -110,13 +110,13 @@ public class MultipleSubscriptionsTests
         using var cn = _fixture.GetService<IDbContext>().Connection;
         await cn.ExecuteAsync(
             @"INSERT INTO subscriptions (id, owner_id, customer_id, product_id, variant_id, status, ends_at, created_at)
-              VALUES (@id, @ownerId, 1234, 42, @variantId, @status, now() + make_interval(days => @endsInDays), now() - make_interval(days => @daysAgo))",
-            new { id, ownerId, variantId, status, endsInDays, daysAgo });
+              VALUES (@id, @ownerId, '1234', 42, @variantId, @status, now() + make_interval(days => @endsInDays), now() - make_interval(days => @daysAgo))",
+            new { id = id.ToString(), ownerId, variantId, status, endsInDays, daysAgo });
     }
 
     private async Task DeleteSubscriptions(params long[] ids)
     {
         using var cn = _fixture.GetService<IDbContext>().Connection;
-        await cn.ExecuteAsync("DELETE FROM subscriptions WHERE id = ANY(@ids)", new { ids });
+        await cn.ExecuteAsync("DELETE FROM subscriptions WHERE id = ANY(@ids)", new { ids = ids.Select(id => id.ToString()).ToArray() });
     }
 }

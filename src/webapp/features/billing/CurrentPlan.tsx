@@ -4,6 +4,7 @@ import { SubscriptionStatusBadge } from "./SubscriptionStatusBadge";
 import { BillingInfo, BillingSubscription } from "./useBilling";
 import { Button } from "@components/Button";
 import { formatDate } from "@fns/format-date";
+import { PlanPicker } from "./PlanPicker";
 
 type Props = {
   billing: BillingInfo;
@@ -12,6 +13,7 @@ type Props = {
 export function CurrentPlan(props: Props) {
   const [loading, setLoading] = useState(false);
   const [loadingCheckout, setLoadingCheckout] = useState(false);
+  const [pickingPlan, setPickingPlan] = useState(false);
 
   const status = props.billing.subscription?.status;
   const expiresOn = status === "cancelled" ? props.billing.subscription?.endsAt : undefined;
@@ -29,7 +31,8 @@ export function CurrentPlan(props: Props) {
   };
 
   const manage = () => open(`/_billing/portal`, setLoading);
-  const checkout = () => open(`/_billing/checkout`, setLoadingCheckout);
+  const checkout = () =>
+    props.billing.planPicker ? setPickingPlan(true) : open(`/_billing/checkout`, setLoadingCheckout);
 
   return (
     <div className="flex flex-col space-y-1">
@@ -65,6 +68,7 @@ export function CurrentPlan(props: Props) {
           </Button>
         </span>
       </p>
+      <PlanPicker open={pickingPlan} onClose={() => setPickingPlan(false)} />
       {status && !isExpired && !hasSeveral && (
         <p className="flex items-center mb-1 justify-between text-xs">
           <SubscriptionStatusBadge status={status} />
@@ -94,7 +98,7 @@ function SubscriptionRow(props: { subscription: BillingSubscription }) {
   const manage = async () => {
     setLoading(true);
 
-    const response = await api.post<{ url: string }>(`/_billing/portal?subscriptionId=${sub.id}`);
+    const response = await api.post<{ url: string }>(`/_billing/portal?subscriptionId=${encodeURIComponent(sub.id)}`);
     location.href = response.url;
   };
 

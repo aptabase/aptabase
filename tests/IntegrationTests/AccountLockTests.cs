@@ -159,7 +159,7 @@ public class AccountLockTests
         }
         finally
         {
-            await Execute("DELETE FROM subscriptions WHERE id = @subId", new { subId });
+            await Execute("DELETE FROM subscriptions WHERE id = @subId", new { subId = subId.ToString() });
             await Execute("UPDATE users SET last_overuse_at = NULL WHERE id = @id", new { id = user.Id });
             await SetLock(user.Id, null, null);
         }
