@@ -3,7 +3,8 @@ import { api } from "@fns/api";
 import { isBillingEnabled } from "@features/env";
 
 export type BillingSubscription = {
-  id: number;
+  // The payment provider's id of the subscription
+  id: string;
   status: string;
   endsAt?: string;
   planName: string;
@@ -28,6 +29,8 @@ export type BillingInfo = {
     usage: number;
     quota: number;
   };
+  // Whether the plan is picked in the app before the checkout opens
+  planPicker?: boolean;
   plan: {
     name: string;
     monthlyPrice: number;

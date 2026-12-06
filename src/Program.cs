@@ -5,6 +5,7 @@ using Aptabase.Features.Apps;
 using Aptabase.Features.Authentication;
 using Aptabase.Features.Billing;
 using Aptabase.Features.Billing.LemonSqueezy;
+using Aptabase.Features.Billing.Stripe;
 using Aptabase.Features.Blob;
 using Aptabase.Features.ErrorReporting;
 using Aptabase.Features.ErrorReporting.Buffer;
@@ -177,6 +178,7 @@ public partial class Program
         builder.Services.AddGeoIPClient(appEnv);
         builder.Services.AddEmailClient(appEnv);
         builder.Services.AddLemonSqueezy(appEnv);
+        builder.Services.AddStripe(appEnv);
 
         if (!string.IsNullOrEmpty(appEnv.ClickHouseConnectionString))
         {

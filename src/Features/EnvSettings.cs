@@ -86,6 +86,16 @@ public class EnvSettings
     public string Region { get; private set; } = "";
     public string LemonSqueezyApiKey { get; private set; } = "";
     public string LemonSqueezySigningSecret { get; private set; } = "";
+
+    // The Stripe secret key (sk_...). New subscriptions are sold through Stripe once it is set.
+    // Variable Name: STRIPE_SECRET_KEY
+    public string StripeSecretKey { get; private set; } = "";
+
+    // The signing secret (whsec_...) of the Stripe webhook endpoint /webhook/stripe
+    // Variable Name: STRIPE_WEBHOOK_SECRET
+    public string StripeWebhookSecret { get; private set; } = "";
+
+    public bool IsStripeEnabled => !string.IsNullOrEmpty(StripeSecretKey);
     public string EtcDirectoryPath { get; private set; } = "";
 
     public static EnvSettings Load()
@@ -107,6 +117,8 @@ public class EnvSettings
             AuthSecret = Encoding.ASCII.GetBytes(ValidateAuthSecret(MustGet("AUTH_SECRET"), isDevelopment)),
             LemonSqueezyApiKey = Get("LEMONSQUEEZY_API_KEY"),
             LemonSqueezySigningSecret = Get("LEMONSQUEEZY_SIGNING_SECRET"),
+            StripeSecretKey = Get("STRIPE_SECRET_KEY").Trim(),
+            StripeWebhookSecret = Get("STRIPE_WEBHOOK_SECRET").Trim(),
 
             SmtpHost = Get("SMTP_HOST"),
             SmtpPort = GetInt("SMTP_PORT"),
