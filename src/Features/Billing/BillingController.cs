@@ -76,7 +76,7 @@ public class BillingController : Controller
             Plan = plan,
             // Whether a plan is picked in the app before going to the checkout (Stripe), or
             // inside the checkout itself (LemonSqueezy)
-            PlanPicker = _env.IsStripeEnabled,
+            PlanPicker = _env.IsStripeEnabledFor(user.Email),
             // The account's monthly error allowance
             Errors = new
             {
@@ -104,7 +104,7 @@ public class BillingController : Controller
     [HttpGet("/api/_billing/plans")]
     public async Task<IActionResult> Plans(CancellationToken cancellationToken)
     {
-        if (!_env.IsStripeEnabled)
+        if (!_env.IsStripeEnabledFor(this.GetCurrentUserIdentity().Email))
         {
             return Ok(Array.Empty<object>());
         }
@@ -126,7 +126,7 @@ public class BillingController : Controller
     {
         var user = this.GetCurrentUserIdentity();
 
-        if (!_env.IsStripeEnabled)
+        if (!_env.IsStripeEnabledFor(user.Email))
         {
             // The plan is picked inside the LemonSqueezy checkout
             return Ok(new { url = await _lsClient.CreateCheckout(user, cancellationToken) });

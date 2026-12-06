@@ -95,7 +95,20 @@ public class EnvSettings
     // Variable Name: STRIPE_WEBHOOK_SECRET
     public string StripeWebhookSecret { get; private set; } = "";
 
+    // The accounts that get the Stripe checkout, as e-mail addresses separated by ; or ,
+    // Everyone gets it when this is empty. Used to try Stripe on a few accounts first.
+    // Variable Name: STRIPE_ALLOWED_EMAILS
+    public IReadOnlySet<string> StripeAllowedEmails { get; private set; } = new HashSet<string>();
+
     public bool IsStripeEnabled => !string.IsNullOrEmpty(StripeSecretKey);
+
+    // Whether this account buys through Stripe. Without it, it buys through LemonSqueezy.
+    public bool IsStripeEnabledFor(string email)
+        => IsStripeEnabled && (StripeAllowedEmails.Count == 0 || StripeAllowedEmails.Contains(email.Trim()));
+
+    public static IReadOnlySet<string> ParseEmailList(string value)
+        => value.Split([';', ','], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
     public string EtcDirectoryPath { get; private set; } = "";
 
     public static EnvSettings Load()
@@ -119,6 +132,7 @@ public class EnvSettings
             LemonSqueezySigningSecret = Get("LEMONSQUEEZY_SIGNING_SECRET"),
             StripeSecretKey = Get("STRIPE_SECRET_KEY").Trim(),
             StripeWebhookSecret = Get("STRIPE_WEBHOOK_SECRET").Trim(),
+            StripeAllowedEmails = ParseEmailList(Get("STRIPE_ALLOWED_EMAILS")),
 
             SmtpHost = Get("SMTP_HOST"),
             SmtpPort = GetInt("SMTP_PORT"),
