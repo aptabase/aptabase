@@ -2,7 +2,7 @@ using FluentMigrator;
 
 namespace Aptabase.Data.Migrations;
 
-[Migration(0015)]
+[Migration(0018)]
 public class OAuthGrants : Migration
 {
     // One row per consent (kind 'user') or service client (kind 'service').

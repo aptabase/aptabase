@@ -257,6 +257,12 @@ public class EnvSettings
         return 0;
     }
 
+    private static bool GetBool(string name)
+    {
+        var value = Environment.GetEnvironmentVariable(name) ?? "";
+        return bool.TryParse(value, out var result) && result;
+    }
+
     private static string MustGet(string name)
     {
         return Environment.GetEnvironmentVariable(name) ?? throw new Exception($"Missing {name} environment variable");
