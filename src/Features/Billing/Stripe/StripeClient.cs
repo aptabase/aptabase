@@ -6,14 +6,15 @@ using Microsoft.Extensions.Caching.Memory;
 
 namespace Aptabase.Features.Billing.Stripe;
 
-// A plan that can be bought through Stripe: the Stripe price, and the plan it stands for
-public record StripePlanPrice(string PriceId, long VariantId, int MonthlyPrice);
+// A plan that can be bought through Stripe: the Stripe product, the LemonSqueezy variant it
+// stands for, and the price it sells at now
+public record StripePlan(string ProductId, string PriceId, long VariantId, int MonthlyPrice);
 
 public interface IStripeClient
 {
-    // The plans on sale: for each Stripe product that carries a LemonSqueezy variant id, the
-    // price it is sold at now
-    Task<StripePlanPrice[]> GetPlanPrices(CancellationToken cancellationToken);
+    // The plans on sale: every active Stripe product that carries a LemonSqueezy variant id,
+    // at its default price
+    Task<StripePlan[]> GetPlans(CancellationToken cancellationToken);
     Task<string> CreateCheckout(UserIdentity user, string priceId, string? customerId, CancellationToken cancellationToken);
     Task<string> CreatePortalSession(string customerId, CancellationToken cancellationToken);
     // The subscription as Stripe has it right now, or null when it does not exist
@@ -26,7 +27,7 @@ public class StripeClient : IStripeClient
     // cannot change the shape of what comes back
     public const string ApiVersion = "2026-11-18.endive";
 
-    private const string PlanPricesCacheKey = "STRIPE-PLAN-PRICES";
+    private const string PlansCacheKey = "STRIPE-PLANS";
 
     private readonly HttpClient _httpClient;
     private readonly EnvSettings _env;
@@ -41,48 +42,41 @@ public class StripeClient : IStripeClient
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<StripePlanPrice[]> GetPlanPrices(CancellationToken cancellationToken)
+    public async Task<StripePlan[]> GetPlans(CancellationToken cancellationToken)
     {
-        if (_cache.TryGetValue(PlanPricesCacheKey, out StripePlanPrice[]? cached) && cached is not null)
+        if (_cache.TryGetValue(PlansCacheKey, out StripePlan[]? cached) && cached is not null)
             return cached;
 
-        using var doc = await Send(HttpMethod.Get, "/v1/prices?active=true&type=recurring&limit=100&expand[]=data.product", null, cancellationToken);
+        using var doc = await Send(HttpMethod.Get, "/v1/products?active=true&limit=100&expand[]=data.default_price", null, cancellationToken);
 
-        // The plan is identified by the product, never by the price: a price change is a new
-        // price on the same product. When a product has several active monthly prices, the
-        // one marked as its default in Stripe is the one on sale.
-        var prices = new Dictionary<long, (StripePlanPrice Price, bool IsDefault)>();
-        foreach (var price in doc!.RootElement.GetProperty("data").EnumerateArray())
+        var plans = new Dictionary<long, StripePlan>();
+        foreach (var product in doc!.RootElement.GetProperty("data").EnumerateArray())
         {
-            if (!price.TryGetProperty("product", out var product) || product.ValueKind != JsonValueKind.Object)
-                continue;
-
-            // A price of an archived product is no longer on sale
-            if (product.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.False)
-                continue;
-
+            // The product says which plan it is
             if (!product.TryGetProperty("metadata", out var metadata)
                 || !metadata.TryGetProperty("ls_variant_id", out var variant)
                 || !long.TryParse(variant.GetString(), out var variantId))
                 continue;
 
-            if (price.GetProperty("recurring").GetProperty("interval").GetString() != "month")
+            // ...and its default price is what it sells at. A price change is a new default
+            // price on the same product.
+            if (!product.TryGetProperty("default_price", out var price) || price.ValueKind != JsonValueKind.Object)
                 continue;
 
-            var priceId = price.GetProperty("id").GetString()!;
-            var isDefault = product.TryGetProperty("default_price", out var defaultPrice)
-                && defaultPrice.ValueKind == JsonValueKind.String
-                && defaultPrice.GetString() == priceId;
+            if (price.TryGetProperty("active", out var active) && active.ValueKind == JsonValueKind.False)
+                continue;
 
-            if (prices.TryGetValue(variantId, out var existing) && (existing.IsDefault || !isDefault))
+            if (!price.TryGetProperty("recurring", out var recurring)
+                || recurring.ValueKind != JsonValueKind.Object
+                || recurring.GetProperty("interval").GetString() != "month")
                 continue;
 
             var amount = price.TryGetProperty("unit_amount", out var cents) && cents.ValueKind == JsonValueKind.Number ? cents.GetInt64() : 0;
-            prices[variantId] = (new StripePlanPrice(priceId, variantId, (int)(amount / 100)), isDefault);
+            plans.TryAdd(variantId, new StripePlan(product.GetProperty("id").GetString()!, price.GetProperty("id").GetString()!, variantId, (int)(amount / 100)));
         }
 
-        var result = prices.Values.Select(p => p.Price).ToArray();
-        _cache.Set(PlanPricesCacheKey, result, TimeSpan.FromMinutes(10));
+        var result = plans.Values.ToArray();
+        _cache.Set(PlansCacheKey, result, TimeSpan.FromMinutes(10));
         return result;
     }
 
@@ -97,6 +91,8 @@ public class StripeClient : IStripeClient
             ["cancel_url"] = $"{_env.SelfBaseUrl}/billing",
             // Stripe is the merchant of record: it collects and remits the tax
             ["managed_payments[enabled]"] = "true",
+            // Shows the field for a discount code on the checkout page
+            ["allow_promotion_codes"] = "true",
             ["client_reference_id"] = user.Id,
             ["metadata[user_id]"] = user.Id,
             ["metadata[region]"] = _env.Region,

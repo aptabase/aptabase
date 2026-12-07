@@ -117,7 +117,7 @@ public class BillingController : Controller
             p.Plan.Name,
             p.Plan.MonthlyEvents,
             // What Stripe will charge, which is what the customer has to see
-            p.Price.MonthlyPrice,
+            p.Stripe.MonthlyPrice,
         }));
     }
 
@@ -132,9 +132,9 @@ public class BillingController : Controller
             return Ok(new { url = await _lsClient.CreateCheckout(user, cancellationToken) });
         }
 
-        // The plan comes from the app as a variant id, and is bought as the Stripe price that
-        // carries the same variant id. Anything else is refused: the price is never taken
-        // from the request.
+        // The plan comes from the app as a variant id, and is bought as the Stripe product
+        // that carries the same variant id, at that product's current price. Anything else is
+        // refused: the price is never taken from the request.
         var plans = await GetPlansOnSale(cancellationToken);
         var picked = plans.FirstOrDefault(p => p.Plan.VariantId == variantId);
         if (variantId is null || picked.Plan is null)
@@ -146,7 +146,7 @@ public class BillingController : Controller
         var subs = await _billingQueries.GetUserSubscriptions(user);
         var customerId = subs.FirstOrDefault(s => s.Provider == BillingProvider.Stripe)?.CustomerId;
 
-        var url = await _stripe.CreateCheckout(user, picked.Price.PriceId, customerId, cancellationToken);
+        var url = await _stripe.CreateCheckout(user, picked.Stripe.PriceId, customerId, cancellationToken);
 
         return Ok(new { url });
     }
@@ -176,16 +176,16 @@ public class BillingController : Controller
         return Ok(new { url });
     }
 
-    // Stripe prices paired with the plan each one stands for. A price whose variant id is not
-    // a plan we know is left out.
-    private async Task<(SubscriptionPlan Plan, StripePlanPrice Price)[]> GetPlansOnSale(CancellationToken cancellationToken)
+    // Stripe products paired with the plan each one stands for. A product whose variant id is
+    // not a plan we know is left out.
+    private async Task<(SubscriptionPlan Plan, StripePlan Stripe)[]> GetPlansOnSale(CancellationToken cancellationToken)
     {
-        var prices = await _stripe.GetPlanPrices(cancellationToken);
+        var products = await _stripe.GetPlans(cancellationToken);
 
-        return prices
-            .Select(price => (Plan: SubscriptionPlan.FindByVariantId(price.VariantId), Price: price))
+        return products
+            .Select(product => (Plan: SubscriptionPlan.FindByVariantId(product.VariantId), Stripe: product))
             .Where(p => p.Plan is not null)
-            .Select(p => (Plan: p.Plan!, p.Price))
+            .Select(p => (Plan: p.Plan!, p.Stripe))
             .GroupBy(p => p.Plan.VariantId)
             .Select(g => g.First())
             .OrderBy(p => p.Plan.MonthlyEvents)

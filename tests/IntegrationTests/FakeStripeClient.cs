@@ -16,14 +16,14 @@ public class FakeStripeClient : IStripeClient
     public ConcurrentDictionary<string, StripeSubscription> Subscriptions { get; } = new();
     public ConcurrentQueue<(string UserId, string PriceId, string? CustomerId)> Checkouts { get; } = new();
 
-    public Task<StripePlanPrice[]> GetPlanPrices(CancellationToken cancellationToken)
+    public Task<StripePlan[]> GetPlans(CancellationToken cancellationToken)
     {
         return Task.FromResult(new[]
         {
-            new StripePlanPrice("price_2m", Plan2M, 40),
-            new StripePlanPrice("price_200k", Plan200k, 10),
+            new StripePlan("prod_2m", "price_2m", Plan2M, 40),
+            new StripePlan("prod_200k", "price_200k", Plan200k, 10),
             // Not a plan Aptabase knows, so never on sale
-            new StripePlanPrice("price_unknown", 999, 5),
+            new StripePlan("prod_unknown", "price_unknown", 999, 5),
         });
     }
 
