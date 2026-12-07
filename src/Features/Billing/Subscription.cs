@@ -1,12 +1,22 @@
 
 namespace Aptabase.Features.Billing;
 
+public static class BillingProvider
+{
+    public const string LemonSqueezy = "lemonsqueezy";
+    public const string Stripe = "stripe";
+}
+
 public class Subscription
 {
-    public long Id { get; set; }
+    // The provider's own id of the subscription: a number at LemonSqueezy, sub_... at Stripe
+    public string Id { get; set; } = "";
+    public string Provider { get; set; } = BillingProvider.LemonSqueezy;
     public string OwnerId { get; set; } = "";
-    public long CustomerId { get; set; }
+    public string CustomerId { get; set; } = "";
     public long ProductId { get; set; }
+    // The LemonSqueezy variant of the plan, for Stripe subscriptions too: every Stripe price
+    // carries the variant it replaces, see StripeSubscription
     public long VariantId { get; set; }
     public string Status { get; set; } = "";
     public DateTime? EndsAt { get; set; }
@@ -39,7 +49,7 @@ public class Subscription
             .OrderByDescending(s => s.IsInEffect(now))
             .ThenByDescending(s => SubscriptionPlan.FindByVariantId(s.VariantId)?.MonthlyEvents ?? 0)
             .ThenByDescending(s => s.CreatedAt)
-            .ThenByDescending(s => s.Id)
+            .ThenByDescending(s => s.Id, StringComparer.Ordinal)
             .FirstOrDefault();
     }
 }

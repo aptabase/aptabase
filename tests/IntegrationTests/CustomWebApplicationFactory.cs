@@ -1,4 +1,6 @@
+using Aptabase.Features.Billing.Stripe;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 
 namespace Aptabase.IntegrationTests;
 
@@ -16,5 +18,13 @@ public class CustomWebApplicationFactory<TProgram>
         Environment.SetEnvironmentVariable("SMTP_HOST", "localhost");
         Environment.SetEnvironmentVariable("SMTP_PORT", "1025");
         Environment.SetEnvironmentVariable("SMTP_FROM_ADDRESS", "abc@hi.com");
+        // Stripe is on, and answered by a fake: no test reaches the real API
+        Environment.SetEnvironmentVariable("STRIPE_SECRET_KEY", "sk_test_integration_tests");
+        Environment.SetEnvironmentVariable("STRIPE_WEBHOOK_SECRET", FakeStripeClient.WebhookSecret);
+
+        builder.ConfigureTestServices(services =>
+        {
+            services.AddSingleton<IStripeClient>(new FakeStripeClient());
+        });
     }
 }

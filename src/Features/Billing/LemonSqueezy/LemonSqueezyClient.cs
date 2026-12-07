@@ -68,9 +68,9 @@ public class LemonSqueezyClient
         return result?.Data.Attributes.Url ?? "";
     }
 
-    public async Task<string> GetBillingPortalUrl(long subscriptionId, CancellationToken cancellationToken)
+    public async Task<string> GetBillingPortalUrl(string subscriptionId, CancellationToken cancellationToken)
     {
-        var response = await _httpClient.GetAsync($"/v1/subscriptions/{subscriptionId}", cancellationToken);
+        var response = await _httpClient.GetAsync($"/v1/subscriptions/{Uri.EscapeDataString(subscriptionId)}", cancellationToken);
 
         await response.EnsureSuccessWithLog(_logger);
         var result = await response.Content.ReadFromJsonAsync<GetResponse<Resource<SubscriptionAttributes>>>(JsonSettings);
