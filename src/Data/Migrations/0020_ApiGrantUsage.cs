@@ -2,7 +2,7 @@ using FluentMigrator;
 
 namespace Aptabase.Data.Migrations;
 
-[Migration(0017)]
+[Migration(0020)]
 public class ApiGrantUsage : Migration
 {
     // One row per grant, per app, per owner, per month. The owner at request time is part of

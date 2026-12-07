@@ -2,7 +2,7 @@ using FluentMigrator;
 
 namespace Aptabase.Data.Migrations;
 
-[Migration(0016)]
+[Migration(0019)]
 public class OAuthTokens : Migration
 {
     // Every opaque secret the authorization server hands out (authorization codes and

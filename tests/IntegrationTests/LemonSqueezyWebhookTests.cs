@@ -52,7 +52,7 @@ public class LemonSqueezyWebhookTests
         {
             // Leave the shared user as the other tests expect it
             using var cn = _fixture.GetService<IDbContext>().Connection;
-            await cn.ExecuteAsync("DELETE FROM subscriptions WHERE id = @subId", new { subId });
+            await cn.ExecuteAsync("DELETE FROM subscriptions WHERE id = @subId", new { subId = subId.ToString() });
             await SetLock(user!.Id, null);
         }
     }
@@ -88,7 +88,7 @@ public class LemonSqueezyWebhookTests
         finally
         {
             using var cn = _fixture.GetService<IDbContext>().Connection;
-            await cn.ExecuteAsync("DELETE FROM subscriptions WHERE id IN (@subId, @other)", new { subId, other = subId + 1 });
+            await cn.ExecuteAsync("DELETE FROM subscriptions WHERE id IN (@subId, @other)", new { subId = subId.ToString(), other = (subId + 1).ToString() });
         }
     }
 
@@ -102,7 +102,7 @@ public class LemonSqueezyWebhookTests
     private async Task<long?> StoredVariant(long subId)
     {
         using var cn = _fixture.GetService<IDbContext>().Connection;
-        return await cn.QueryFirstOrDefaultAsync<long?>("SELECT variant_id FROM subscriptions WHERE id = @subId", new { subId });
+        return await cn.QueryFirstOrDefaultAsync<long?>("SELECT variant_id FROM subscriptions WHERE id = @subId", new { subId = subId.ToString() });
     }
 
     private static string CustomData(string userId, string region = "DEV")
