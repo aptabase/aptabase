@@ -40,7 +40,7 @@ export function CurrentPlan(props: Props) {
         <span>{props.billing.plan.name}</span>
         {props.billing.plan.monthlyPrice > 0 && (
           <span>
-            ${props.billing.plan.monthlyPrice} <span className="text-sm text-muted-foreground">/mo + Tax</span>
+            ${props.billing.plan.monthlyPrice.toLocaleString()} <span className="text-sm text-muted-foreground">/mo + Tax</span>
           </span>
         )}
       </p>
@@ -112,7 +112,7 @@ function SubscriptionRow(props: { subscription: BillingSubscription }) {
         <span className="text-xs flex flex-wrap gap-x-2">
           <SubscriptionStatusBadge status={sub.status} />
           <span className="text-muted-foreground whitespace-nowrap">
-            {sub.monthlyEvents.toLocaleString()} events / mo · ${sub.monthlyPrice} / mo
+            {sub.monthlyEvents.toLocaleString()} events / mo · ${sub.monthlyPrice.toLocaleString()} / mo
           </span>
           {sub.status === "cancelled" && sub.endsAt && (
             <span className="text-muted-foreground whitespace-nowrap">
