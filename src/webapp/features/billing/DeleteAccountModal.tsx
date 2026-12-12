@@ -6,14 +6,22 @@ import { Dialog, Transition } from "@headlessui/react";
 import { IconX } from "@tabler/icons-react";
 import { Fragment, useState } from "react";
 
-async function deleteAccount(): Promise<boolean> {
-  const [status] = await api.fetch("POST", `/_auth/account/delete`);
+const GENERIC_ERROR = "Your account could not be deleted. Please try again.";
 
-  if (status === 200) {
-    return true;
+// Resolves to an error message, or to null when the account was deleted
+async function deleteAccount(): Promise<string | null> {
+  try {
+    const [status, response] = await api.fetch("POST", `/_auth/account/delete`);
+    if (status === 200) {
+      return null;
+    }
+
+    // 409: a subscription could not be cancelled, and the account was kept because of it
+    const body = await response.json().catch(() => null);
+    return body?.message ?? GENERIC_ERROR;
+  } catch {
+    return GENERIC_ERROR;
   }
-
-  return false;
 }
 
 type Props = {
@@ -24,9 +32,11 @@ type Props = {
 export function DeleteAccountModal(props: Props) {
   const [confirmation, setConfirmation] = useState("");
   const [processing, setIsProcessing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const close = () => {
     setConfirmation("");
+    setError(null);
     setIsProcessing(false);
     props.onClose();
   };
@@ -34,12 +44,16 @@ export function DeleteAccountModal(props: Props) {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setIsProcessing(true);
+    setError(null);
 
-    const deleteResult = await deleteAccount();
-    if (deleteResult) {
-      await signOut();
+    const failure = await deleteAccount();
+    if (failure) {
+      setError(failure);
+      setIsProcessing(false);
+      return;
     }
 
+    await signOut();
     return close();
   };
 
@@ -74,7 +88,7 @@ export function DeleteAccountModal(props: Props) {
                   <button
                     type="button"
                     className="rounded-md text-muted-foreground hover:text-foreground"
-                    onClick={props.onClose}
+                    onClick={close}
                   >
                     <IconX className="h-6 w-6" />
                   </button>
@@ -95,6 +109,11 @@ export function DeleteAccountModal(props: Props) {
                     value={confirmation}
                     onChange={(e) => setConfirmation(e.target.value)}
                   />
+                  {error && (
+                    <p role="alert" className="mt-3 text-sm text-destructive">
+                      {error}
+                    </p>
+                  )}
                   <Button
                     className="mt-4"
                     variant="destructive"

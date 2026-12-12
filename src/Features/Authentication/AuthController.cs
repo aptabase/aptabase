@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Aptabase.Features.Billing;
 using Microsoft.IdentityModel.Tokens;
 
 namespace Aptabase.Features.Authentication;
@@ -30,13 +31,16 @@ public class AuthController : Controller
     private readonly EnvSettings _env;
     private readonly IAuthService _authService;
     private readonly IAuthTokenManager _tokenManager;
+    private readonly ISubscriptionCanceller _subscriptionCanceller;
 
     public AuthController(
         ILogger<AuthController> logger,
         EnvSettings env,
         IAuthService authService,
-        IAuthTokenManager tokenManager)
+        IAuthTokenManager tokenManager,
+        ISubscriptionCanceller subscriptionCanceller)
     {
+        _subscriptionCanceller = subscriptionCanceller ?? throw new ArgumentNullException(nameof(subscriptionCanceller));
         _env = env ?? throw new ArgumentNullException(nameof(env));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _authService = authService ?? throw new ArgumentNullException(nameof(authService));
@@ -113,7 +117,21 @@ public class AuthController : Controller
         if (user is null)
             return NotFound();
 
-        await _authService.DeleteUserByIdAsync(identity.Id, cancellationToken);
+        // The subscriptions are cancelled at the payment provider first. Deleting the account
+        // removes the only way its owner has to reach the billing portal, so a subscription
+        // still running after that would keep charging with nothing left to stop it from.
+        if (!await _subscriptionCanceller.TryCancelAll(identity, cancellationToken))
+        {
+            return Conflict(new
+            {
+                code = "subscription_not_cancelled",
+                message = "We could not cancel your subscription, so your account was not deleted. Please try again, or cancel the subscription from the billing page first."
+            });
+        }
+
+        // Past this point the subscriptions are gone at the provider, so the deletion is no
+        // longer tied to the request: a dropped connection must not leave the account behind
+        await _authService.DeleteUserByIdAsync(identity.Id, CancellationToken.None);
 
         return Ok(user);
     }
