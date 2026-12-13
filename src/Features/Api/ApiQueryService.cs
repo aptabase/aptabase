@@ -386,7 +386,7 @@ public class ApiQueryService : IApiQueryService
         // because access and scope were checked above and the endpoint is part of the key.
         // A hit costs nothing at the analytics backend, so it is neither counted nor
         // checked against the allowance.
-        var cacheKey = $"api:{storedAppId}:{endpoint}:{string.Join('&', planned.Args.Where(a => a.Value is not null).OrderBy(a => a.Key, StringComparer.Ordinal).Select(a => $"{a.Key}={a.Value}"))}";
+        var cacheKey = CacheKey(storedAppId, endpoint, planned.Args);
         if (_cache.TryGetValue<object>(cacheKey, out var cached) && cached is not null)
             return ApiResult.Ok(cached);
 
@@ -430,6 +430,20 @@ public class ApiQueryService : IApiQueryService
         {
             _limits.ExitQuery(principal.GrantId);
         }
+    }
+
+    // The key of a cached answer. Values are caller text, so each one is escaped before it
+    // is joined: left raw, a filter value holding "&" and "=" could spell out a second
+    // filter and land on the entry of a different query, and whoever asked first would
+    // decide what the other reader of the app gets back.
+    public static string CacheKey(string storedAppId, string endpoint, IReadOnlyDictionary<string, string?> args)
+    {
+        var pairs = args
+            .Where(a => a.Value is not null)
+            .OrderBy(a => a.Key, StringComparer.Ordinal)
+            .Select(a => $"{Uri.EscapeDataString(a.Key)}={Uri.EscapeDataString(a.Value!)}");
+
+        return $"api:{storedAppId}:{endpoint}:{string.Join('&', pairs)}";
     }
 
     private async Task<ReadableApp?> AuthorizeApp(ApiPrincipal principal, string appId, CancellationToken cancellationToken)
