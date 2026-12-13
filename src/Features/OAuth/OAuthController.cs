@@ -33,36 +33,91 @@ public class RequiresQueryApiAttribute : ActionFilterAttribute
 /// Limits failed token exchanges. Every secret involved is 256 bits of randomness, so this
 /// protects cost and log noise, not the secrets. In memory per instance, which is enough
 /// for that purpose.
+///
+/// Failures are counted against the address they came from, never against a client id
+/// alone and never in one bucket for everyone: the token endpoint is anonymous and a
+/// client id is public, so a bucket anyone can fill would let a stranger switch the
+/// endpoint off for a client, or for all of them. A caller can only ever block itself.
 /// </summary>
 public class TokenFailureLimiter
 {
-    private const int PerClientPerMinute = 20;
-    private const int GlobalPerMinute = 600;
+    public const int PerClientPerMinute = 20;
+    public const int PerAddressPerMinute = 100;
+
+    // A hard bound on the table. Once it is full of keys from the current minute, failures
+    // under new keys are not counted until the next one: under that kind of flood the
+    // limiter gives up some precision, never memory.
+    public const int MaxTrackedKeys = 50_000;
 
     private readonly ConcurrentDictionary<string, (long Window, int Count)> _counts = new();
+    private long _prunedWindow = -1;
 
     private static long CurrentWindow => DateTimeOffset.UtcNow.ToUnixTimeSeconds() / 60;
 
-    public bool IsBlocked(string clientId)
-        => Count("*") >= GlobalPerMinute || Count(Key(clientId)) >= PerClientPerMinute;
+    public int TrackedKeys => _counts.Count;
 
-    public void RecordFailure(string clientId)
+    public bool IsBlocked(string address, string clientId)
     {
-        var window = CurrentWindow;
-        foreach (var key in new[] { "*", Key(clientId) })
-            _counts.AddOrUpdate(key, _ => (window, 1), (_, c) => c.Window == window ? (window, c.Count + 1) : (window, 1));
+        address = NormalizeAddress(address);
+        return Count(AddressKey(address)) >= PerAddressPerMinute || Count(ClientKey(address, clientId)) >= PerClientPerMinute;
+    }
 
-        if (_counts.Count > 50_000)
+    public void RecordFailure(string address, string clientId)
+    {
+        address = NormalizeAddress(address);
+        var window = CurrentWindow;
+        Bump(AddressKey(address), window);
+        Bump(ClientKey(address, clientId), window);
+    }
+
+    private void Bump(string key, long window)
+    {
+        if (!_counts.ContainsKey(key) && _counts.Count >= MaxTrackedKeys && !Prune(window))
+            return;
+
+        _counts.AddOrUpdate(key, _ => (window, 1), (_, c) => c.Window == window ? (window, c.Count + 1) : (window, 1));
+    }
+
+    // Drops the keys of past minutes, at most once per minute: a full table is scanned
+    // once, not on every request that finds it full.
+    private bool Prune(long window)
+    {
+        if (Interlocked.Exchange(ref _prunedWindow, window) != window)
         {
             foreach (var entry in _counts.Where(e => e.Value.Window != window).ToArray())
                 _counts.TryRemove(entry.Key, out _);
         }
+
+        return _counts.Count < MaxTrackedKeys;
     }
 
     private int Count(string key) => _counts.TryGetValue(key, out var c) && c.Window == CurrentWindow ? c.Count : 0;
 
-    // Client ids are caller-supplied, so the key is bounded
-    private static string Key(string clientId) => clientId.Length <= 64 ? $"c:{clientId}" : $"h:{OAuthCrypto.Sha256Hex(clientId)}";
+    // One IPv6 customer is a /64, not an address: counting single addresses would hand
+    // every such caller as many budgets as it cares to use
+    public static string NormalizeAddress(string address)
+    {
+        if (!IPAddress.TryParse(address, out var ip))
+            return address;
+
+        if (ip.IsIPv4MappedToIPv6)
+            return ip.MapToIPv4().ToString();
+
+        if (ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6)
+            return ip.ToString();
+
+        var bytes = ip.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return $"{new IPAddress(bytes)}/64";
+    }
+
+    private static string AddressKey(string address) => $"a:{Bounded(address)}";
+
+    private static string ClientKey(string address, string clientId) => $"c:{Bounded(address)}|{Bounded(clientId)}";
+
+    // Both parts are caller-supplied (the address may come from a forwarding header), so
+    // the key is bounded
+    private static string Bounded(string value) => value.Length <= 64 ? value : OAuthCrypto.Sha256Hex(value);
 }
 
 [ApiController, RequiresQueryApi]
@@ -206,9 +261,9 @@ p {{ color: #52525b; line-height: 1.5; }}
         string Field(string name) => form.TryGetValue(name, out var value) ? value.ToString() : "";
 
         var (clientId, clientSecret) = ReadClientCredentials(Field("client_id"), Field("client_secret"));
-        var limiterKey = clientId.Length > 0 ? clientId : HttpContext.ResolveClientIpAddress();
+        var address = HttpContext.ResolveClientIpAddress();
 
-        if (_failures.IsBlocked(limiterKey))
+        if (_failures.IsBlocked(address, clientId))
         {
             Response.Headers.RetryAfter = "60";
             return StatusCode(429, new { error = "slow_down", error_description = "Too many failed token requests. Try again in a minute." });
@@ -223,7 +278,7 @@ p {{ color: #52525b; line-height: 1.5; }}
         };
 
         if (result is ObjectResult { StatusCode: >= 400 })
-            _failures.RecordFailure(limiterKey);
+            _failures.RecordFailure(address, clientId);
 
         return result;
     }
