@@ -2,6 +2,7 @@ using Aptabase.Features.Api;
 using Dapper;
 using Aptabase.Data;
 using Aptabase.Features.Blob;
+using Aptabase.Features.OAuth;
 using Microsoft.AspNetCore.Mvc;
 using Aptabase.Features.Authentication;
 using System.ComponentModel.DataAnnotations;
@@ -72,9 +73,11 @@ public class AppsController : Controller
     private readonly IDbContext _db;
     private readonly EnvSettings _env;
     private readonly IBlobService _blobService;
+    private readonly IOAuthStore _oauthStore;
 
-    public AppsController(IDbContext db, EnvSettings env, IBlobService blobService)
+    public AppsController(IDbContext db, EnvSettings env, IBlobService blobService, IOAuthStore oauthStore)
     {
+        _oauthStore = oauthStore ?? throw new ArgumentNullException(nameof(oauthStore));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _env = env ?? throw new ArgumentNullException(nameof(env));
         _blobService = blobService ?? throw new ArgumentNullException(nameof(blobService));
@@ -187,6 +190,10 @@ public class AppsController : Controller
         {
             appId = app.Id,
         });
+
+        // A service client reads this app and nothing else. Left alive, a job that still
+        // polls the deleted app would do nothing but collect denials.
+        await _oauthStore.RevokeServiceGrantsOfApp(app.Id, RevokedReason.AppDeleted, HttpContext.RequestAborted);
 
         ApiAccessCache.Invalidate(HttpContext, app.Id);
 

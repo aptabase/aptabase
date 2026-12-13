@@ -80,21 +80,32 @@ public class AccountDeletionTests
         for (var i = 0; i < 19; i++)
             (await oauth.Get($"/api/v1/apps/{foreign.Id}/metrics", userTokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // The twentieth trips the bucket for the whole subject: the next request is slowed
-        // down even for an app the user owns, and on the user's other grant too
+        // The twentieth trips the bucket for the user: the next request is slowed down even
+        // for an app the user owns. The user's service client answers for itself and is
+        // not slowed by it.
         (await oauth.Get($"/api/v1/apps/{foreign.Id}/metrics", userTokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         var slowed = await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken);
         slowed.StatusCode.Should().Be((HttpStatusCode)429);
         slowed.Headers.RetryAfter.Should().NotBeNull();
         var serviceTokens = await oauth.ClientCredentials(serviceId, serviceSecret);
-        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", serviceTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
+        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", serviceTokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        // A client that keeps hammering through the slow-down ends up revoked. The service
-        // client never is, however many denials it has collected.
+        // Whatever the service client has collected does not count against the user's
+        // grant: it stays slowed, and is not revoked
         using (var cn = _fixture.GetService<Aptabase.Data.IDbContext>().Connection)
             await Dapper.SqlMapper.ExecuteAsync(cn, "UPDATE oauth_grants SET denied_count = 200, denied_at = now() WHERE id = @serviceId", new { serviceId });
 
-        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", serviceTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
+        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
+        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
+
+        // A user grant that keeps hammering through the slow-down ends up revoked. The
+        // service client never is, however many denials it has collected.
+        using (var cn = _fixture.GetService<Aptabase.Data.IDbContext>().Connection)
+            await Dapper.SqlMapper.ExecuteAsync(cn,
+                @"UPDATE oauth_grants SET denied_count = 200, denied_at = now()
+                  WHERE kind = 'user' AND revoked_at IS NULL
+                  AND subject_id = (SELECT subject_id FROM oauth_grants WHERE id = @serviceId)", new { serviceId });
+
         (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
         (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
 

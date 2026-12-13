@@ -459,15 +459,16 @@ public class ApiQueryService : IApiQueryService
     // Denials do not consume the allowance, so they get a budget of their own. A burst
     // slows the subject down here; the gate revokes a user grant that keeps going while
     // slowed. A service grant is never revoked by a machine: a CI job or a dashboard panel
-    // stuck on a stale app id must not take a customer's integration down.
+    // stuck on a stale app id must not take a customer's integration down. For the same
+    // reason its denials are held against that grant alone, not against its owner.
     private async Task RecordDenied(ApiPrincipal principal, string appId, CancellationToken cancellationToken)
     {
         var total = await _store.RecordDenied(principal.GrantId, cancellationToken);
-        _logger.LogWarning("Grant {GrantId} was denied access to app {AppId} ({Total} denials for subject {SubjectId} in this window)",
-            principal.GrantId, appId.Length <= 22 ? appId : "(invalid)", total, principal.SubjectId);
+        _logger.LogWarning("Grant {GrantId} was denied access to app {AppId} ({Total} denials for {DenialSubject} in this window)",
+            principal.GrantId, appId.Length <= 22 ? appId : "(invalid)", total, principal.Grant.DenialSubject);
 
         if (total >= ApiLimits.DeniedSlowDownThreshold)
-            _limits.SlowDown(principal.SubjectId);
+            _limits.SlowDown(principal.Grant.DenialSubject);
 
     }
 
