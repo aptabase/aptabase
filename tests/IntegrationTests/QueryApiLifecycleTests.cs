@@ -42,6 +42,9 @@ public class QueryApiLifecycleTests
         (await _fixture.UserA.Post($"/api/_apps/{app.Id}/requests", new { targetUserEmail = _fixture.UserB.Email, purpose = AppRequestPurpose.AppOwnership })).StatusCode.Should().Be(HttpStatusCode.OK);
         (await _fixture.UserB.Post($"/api/_apps/{app.Id}/requests/accept?purpose=AppOwnership")).StatusCode.Should().Be(HttpStatusCode.OK);
 
+        // The token it used a moment ago stops at once, although the old owner can still read the app as a shared user
+        (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics?period=7d", service.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
         // The client belonged to the old owner. It is gone, visibly.
         (await _oauth.ClientCredentialsRaw(clientId, secret)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
         using (var cn = _fixture.GetService<IDbContext>().Connection)

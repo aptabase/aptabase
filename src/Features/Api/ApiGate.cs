@@ -43,7 +43,7 @@ public class ApiLimits
     // connect, and a client stuck in a reconnect loop is still stopped.
     public const int ProtocolRequestsPerMinute = 600;
 
-    // App-access denials per subject in a ten-minute window: slow down at the first
+    // App-access denials per denial subject (OAuthGrant.DenialSubject) in a ten-minute window: slow down at the first
     // threshold, revoke the offending user grant at the second
     public const int DeniedSlowDownThreshold = 20;
     public const int DeniedRevokeThreshold = 100;
@@ -93,18 +93,18 @@ public class ApiLimits
             _inFlight.TryRemove(new KeyValuePair<string, int>(grantId, 0));
     }
 
-    public void SlowDown(string subjectId)
-        => _slowedSubjects[subjectId] = DateTime.UtcNow.AddMinutes(OAuthStore.DeniedWindowMinutes);
+    public void SlowDown(string denialSubject)
+        => _slowedSubjects[denialSubject] = DateTime.UtcNow.AddMinutes(OAuthStore.DeniedWindowMinutes);
 
-    public bool IsSlowed(string subjectId, out int retryAfterSeconds)
+    public bool IsSlowed(string denialSubject, out int retryAfterSeconds)
     {
         retryAfterSeconds = 0;
-        if (!_slowedSubjects.TryGetValue(subjectId, out var until))
+        if (!_slowedSubjects.TryGetValue(denialSubject, out var until))
             return false;
 
         if (until <= DateTime.UtcNow)
         {
-            _slowedSubjects.TryRemove(subjectId, out _);
+            _slowedSubjects.TryRemove(denialSubject, out _);
             return false;
         }
 
@@ -190,13 +190,15 @@ public class ApiGate
         }
 
         if (grant.SubjectDenied >= ApiLimits.DeniedSlowDownThreshold)
-            _limits.SlowDown(grant.SubjectId);
+            _limits.SlowDown(grant.DenialSubject);
 
         // A subject that kept asking for apps it cannot read is slowed down. A client that
         // keeps going regardless is a runaway or a probe: each such request counts as one
         // more denial, and a user grant that reaches the second threshold is revoked. The
-        // rate limit above bounds how many of these writes one grant can cause.
-        if (_limits.IsSlowed(grant.SubjectId, out var slowedFor))
+        // rate limit above bounds how many of these writes one grant can cause. The subject
+        // is the user for their connections and the grant itself for a service client, so
+        // a service client's denials never reach the owner's other credentials.
+        if (_limits.IsSlowed(grant.DenialSubject, out var slowedFor))
         {
             var total = await _store.RecordDenied(grant.Id, context.RequestAborted);
             if (total >= ApiLimits.DeniedRevokeThreshold && !grant.IsService)

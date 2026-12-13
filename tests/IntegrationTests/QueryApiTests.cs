@@ -104,6 +104,57 @@ public class QueryApiTests
     }
 
     [Fact]
+    public async Task Deleting_An_App_Revokes_Its_Service_Clients()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+        var tokens = await _oauth.ClientCredentials(clientId, secret);
+        (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        await _fixture.UserA.DeleteApp(app.Id);
+
+        // Not a 403 that a forgotten job would keep collecting: the credential is gone
+        (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await _oauth.ClientCredentialsRaw(clientId, secret)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+
+        using var cn = _fixture.GetService<IDbContext>().Connection;
+        var reason = await cn.QueryFirstOrDefaultAsync<string>("SELECT revoked_reason FROM oauth_grants WHERE id = @clientId", new { clientId });
+        reason.Should().Be("app_deleted");
+    }
+
+    [Fact]
+    public async Task A_Service_Clients_Denials_Stay_With_That_Service_Client()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var other = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+        var service = await _oauth.ClientCredentials(clientId, secret);
+        var owner = await _oauth.Connect(_fixture.UserA);
+
+        // More than the revoke threshold, all for an app the service client does not cover.
+        // It is slowed down after the first twenty and keeps going regardless.
+        var statuses = new List<HttpStatusCode>();
+        for (var i = 0; i < 105; i++)
+            statuses.Add((await _oauth.Get($"/api/v1/apps/{other.Id}/metrics", service.AccessToken)).StatusCode);
+
+        statuses.Take(20).Should().OnlyContain(s => s == HttpStatusCode.Forbidden);
+        statuses.Skip(20).Should().OnlyContain(s => s == HttpStatusCode.TooManyRequests);
+
+        // The service client is slowed on its own app too, and is never revoked by a machine
+        (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics", service.AccessToken)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+
+        // The owner's own connection is neither slowed nor revoked, on either app
+        (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics", owner.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await _oauth.Get($"/api/v1/apps/{other.Id}/metrics", owner.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        using var cn = _fixture.GetService<IDbContext>().Connection;
+        var revoked = await cn.QueryAsync<string>(
+            @"SELECT g.id FROM oauth_grants g INNER JOIN oauth_grants s ON s.subject_id = g.subject_id
+              WHERE s.id = @clientId AND g.revoked_reason = 'access_failures'", new { clientId });
+        revoked.Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task Token_For_The_Mcp_Resource_Is_Not_Valid_On_The_Rest_Api()
     {
         var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());

@@ -28,9 +28,15 @@ public class OAuthGrant
     public DateTime? DeniedAt { get; set; }
     public DateTime CreatedAt { get; set; }
 
-    // Only filled by TouchGrant: app-access denials across all of the subject's grants
-    // in the current window.
+    // Only filled by TouchGrant: app-access denials held against DenialSubject in the
+    // current window.
     public int SubjectDenied { get; set; }
+
+    // Who a run of app-access denials is held against. A user's connections share one
+    // budget, so a new consent does not reset it. A service client answers only for
+    // itself: it is a credential the owner handed to a script for one app, and it must
+    // not be able to slow down, let alone revoke, anything else the owner has.
+    public string DenialSubject => IsService ? $"grant:{Id}" : $"user:{SubjectId}";
 
     public bool IsService => Kind == KindService;
     public bool IsRevoked => RevokedAt.HasValue;
@@ -93,6 +99,7 @@ public static class RevokedReason
     public const string TokenReuse = "token_reuse";
     public const string AccessFailures = "access_failures";
     public const string AppTransferred = "app_transferred";
+    public const string AppDeleted = "app_deleted";
 }
 
 public interface IOAuthStore
@@ -104,6 +111,9 @@ public interface IOAuthStore
     Task<OAuthGrant> CreateServiceGrant(string ownerId, string appId, string name, string[] scopes, string secretHash, string secretPrefix, CancellationToken cancellationToken);
     Task<bool> RotateServiceSecret(string grantId, string appId, string secretHash, string secretPrefix, CancellationToken cancellationToken);
     Task<bool> RevokeGrant(string grantId, string reason, CancellationToken cancellationToken);
+    Task<int> RevokeServiceGrantsOfApp(string appId, string reason, CancellationToken cancellationToken);
+    // For a caller that revoked grants inside its own transaction: drops the copies the bearer gate keeps
+    void ForgetGrants(IEnumerable<string> grantIds);
     Task<IEnumerable<OAuthGrant>> ListUserGrants(string subjectId, CancellationToken cancellationToken);
     Task<IEnumerable<OAuthGrant>> ListServiceGrants(string appId, CancellationToken cancellationToken);
     Task<int> CountLiveServiceGrants(string appId, CancellationToken cancellationToken);
@@ -163,8 +173,9 @@ public class OAuthStore : IOAuthStore
                WHERE id = @id AND revoked_at IS NULL
                RETURNING {GrantColumns},
                  (SELECT COALESCE(SUM(d.denied_count), 0)::int FROM oauth_grants d
-                  WHERE d.subject_id = oauth_grants.subject_id
-                  AND d.denied_at > now() - interval '{DeniedWindowMinutes} minutes') AS subject_denied",
+                  WHERE d.denied_at > now() - interval '{DeniedWindowMinutes} minutes'
+                  AND CASE WHEN oauth_grants.kind = 'service' THEN d.id = oauth_grants.id
+                           ELSE d.subject_id = oauth_grants.subject_id AND d.kind = 'user' END) AS subject_denied",
             new { id }, cancellationToken: cancellationToken));
     }
 
@@ -259,8 +270,42 @@ public class OAuthStore : IOAuthStore
         return revoked;
     }
 
+    // A service client reads exactly one app, so it has no use once that app is gone, and
+    // a job still polling it would only pile up denials. Returns how many were revoked.
+    public async Task<int> RevokeServiceGrantsOfApp(string appId, string reason, CancellationToken cancellationToken)
+    {
+        await using var cn = _db.Connection;
+        await cn.OpenAsync(cancellationToken);
+        await using var tx = await cn.BeginTransactionAsync(cancellationToken);
+
+        var ids = (await cn.QueryAsync<string>(new CommandDefinition(
+            @"UPDATE oauth_grants SET revoked_at = now(), revoked_reason = @reason, modified_at = now()
+              WHERE kind = 'service' AND app_ids->>0 = @appId AND revoked_at IS NULL
+              RETURNING id",
+            new { appId, reason }, tx, cancellationToken: cancellationToken))).ToList();
+
+        if (ids.Count > 0)
+        {
+            await cn.ExecuteAsync(new CommandDefinition(
+                "DELETE FROM oauth_tokens WHERE grant_id = ANY(@ids)", new { ids }, tx, cancellationToken: cancellationToken));
+        }
+
+        await tx.CommitAsync(cancellationToken);
+
+        foreach (var id in ids)
+            Forget(id);
+
+        return ids.Count;
+    }
+
     // The bearer gate keeps a grant for up to a minute. On the instance that changed it,
     // the change is visible at once; the others catch up when their copy expires.
+    public void ForgetGrants(IEnumerable<string> grantIds)
+    {
+        foreach (var id in grantIds)
+            Forget(id);
+    }
+
     private void Forget(string grantId) => _cache.Remove(Api.ApiGate.GrantCacheKey(grantId));
 
     private static async Task<bool> RevokeGrant(DbConnection cn, DbTransaction tx, string grantId, string reason, CancellationToken cancellationToken)
@@ -425,8 +470,9 @@ public class OAuthStore : IOAuthStore
         return new RefreshOutcome(grant, current.Resource, replacement);
     }
 
-    // The failure bucket: a fixed window per grant, summed over all of the subject's grants,
-    // revoked ones included, so minting a new grant does not reset it. Lives in Postgres
+    // The failure bucket: a fixed window per grant. For a user grant it is summed over all
+    // of the user's connections, revoked ones included, so a new consent does not reset it.
+    // A service grant is counted alone, see OAuthGrant.DenialSubject. Lives in Postgres
     // because a probe spread over several instances would never trip an in-memory count.
     public async Task<int> RecordDenied(string grantId, CancellationToken cancellationToken)
     {
@@ -437,11 +483,12 @@ public class OAuthStore : IOAuthStore
                  SET denied_count = CASE WHEN denied_at IS NULL OR denied_at <= now() - interval '{DeniedWindowMinutes} minutes' THEN 1 ELSE denied_count + 1 END,
                      denied_at = CASE WHEN denied_at IS NULL OR denied_at <= now() - interval '{DeniedWindowMinutes} minutes' THEN now() ELSE denied_at END
                  WHERE id = @grantId
-                 RETURNING id, subject_id, denied_count
+                 RETURNING id, kind, subject_id, denied_count
                )
                SELECT (SELECT denied_count FROM bumped)
                     + COALESCE((SELECT SUM(g.denied_count) FROM oauth_grants g, bumped b
-                                WHERE g.subject_id = b.subject_id AND g.id <> b.id
+                                WHERE b.kind = 'user' AND g.kind = 'user'
+                                AND g.subject_id = b.subject_id AND g.id <> b.id
                                 AND g.denied_at > now() - interval '{DeniedWindowMinutes} minutes'), 0)::int",
             new { grantId }, cancellationToken: cancellationToken));
     }
