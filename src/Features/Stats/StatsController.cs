@@ -357,12 +357,34 @@ public class StatsController : Controller
     [HttpGet("/api/_stats/historical-sessions")]
     public async Task<IActionResult> HistoricalSessions([FromQuery] QueryParams body, CancellationToken cancellationToken)
     {
+        var hasStartDate = body.StartDate is not null;
+        var hasEndDate = body.EndDate is not null;
+        var hasSessionId = !string.IsNullOrWhiteSpace(body.SessionId);
+
+        if (hasStartDate && hasEndDate)
+        {
+            ModelState.AddModelError(nameof(QueryParams.EndDate), "startDate and endDate cannot be combined; pass at most one pagination cursor paired with sessionId.");
+            return BadRequest(new ValidationProblemDetails(ModelState) { Status = StatusCodes.Status400BadRequest });
+        }
+
+        if ((hasStartDate || hasEndDate) && !hasSessionId)
+        {
+            ModelState.AddModelError(nameof(QueryParams.SessionId), "sessionId is required when startDate or endDate is provided.");
+            return BadRequest(new ValidationProblemDetails(ModelState) { Status = StatusCodes.Status400BadRequest });
+        }
+
+        if (!hasStartDate && !hasEndDate && hasSessionId)
+        {
+            ModelState.AddModelError(nameof(QueryParams.SessionId), "startDate or endDate is required when sessionId is provided.");
+            return BadRequest(new ValidationProblemDetails(ModelState) { Status = StatusCodes.Status400BadRequest });
+        }
+
         var query = body.Parse();
 
         var row = await _queryClient.NamedQueryAsync<LiveRecentSession>("historical_sessions__v1", new
         {
             app_id = query.AppId,
-            session_id = query.SessionId,
+            session_id = hasSessionId ? query.SessionId : null,
             date_from = query.DateFrom?.ToString("yyyy-MM-dd HH:mm:ss"),
             date_to = query.DateTo?.ToString("yyyy-MM-dd HH:mm:ss"),
             event_name = query.EventName,

@@ -24,8 +24,7 @@ GROUP BY session_id
 {% if defined(date_from) %}
 HAVING min(min_timestamp) > {{String(date_from)}} 
     OR (min(min_timestamp) = {{String(date_from)}} AND session_id > {{String(session_id)}})
-{% end %}
-{% if defined(date_to) %} 
+{% elif defined(date_to) %} 
 HAVING min(min_timestamp) < {{String(date_to)}} 
     OR (min(min_timestamp) = {{String(date_to)}} AND session_id < {{String(session_id)}})
 {% end %}
