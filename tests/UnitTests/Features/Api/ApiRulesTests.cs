@@ -184,6 +184,42 @@ public class ApiRulesTests
     }
 
     [Fact]
+    public void Cache_key_keeps_a_filter_value_from_posing_as_another_filter()
+    {
+        // The value of one filter spells out a second one...
+        var forged = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?>
+        {
+            ["app_id"] = "app1",
+            ["device_model"] = "X&event_name=Foo",
+            ["event_name"] = null,
+            ["os_name"] = "iOS",
+        });
+
+        // ...which must not be the entry of the query that really has both
+        var honest = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?>
+        {
+            ["app_id"] = "app1",
+            ["device_model"] = "X",
+            ["event_name"] = "Foo",
+            ["os_name"] = "iOS",
+        });
+
+        forged.Should().NotBe(honest);
+        honest.Should().Be("api:app1:metrics:app_id=app1&device_model=X&event_name=Foo&os_name=iOS");
+    }
+
+    [Fact]
+    public void Cache_key_does_not_depend_on_argument_order_and_skips_unset_filters()
+    {
+        var a = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?> { ["os_name"] = "iOS", ["country_code"] = "DE", ["event_name"] = null });
+        var b = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" });
+
+        a.Should().Be(b);
+        ApiQueryService.CacheKey("app1", "timeseries", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" }).Should().NotBe(a);
+        ApiQueryService.CacheKey("app1_DEBUG", "metrics", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" }).Should().NotBe(a);
+    }
+
+    [Fact]
     public void Rate_limit_is_per_grant_and_per_minute()
     {
         var limits = new ApiLimits();
