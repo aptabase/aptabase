@@ -16,8 +16,10 @@ type ConsentInfo = {
   // server can refuse it if another request replaced this one in the meantime.
   requestId: string;
   client: { name: string; url: string; host: string; verified: boolean };
+  // Every permission there is, and the ones to tick from the start: what the client asked
+  // for and what it already has
   scopes: string[];
-  requestedScopes: string[];
+  preselectedScopes: string[];
   apps: { id: string; name: string; iconPath: string; hasOwnership: boolean }[];
   current: null | { scopes: string[]; allApps: boolean; appIds: string[] };
 };
@@ -87,12 +89,12 @@ export function Component() {
 type AppsMode = "selected" | "all";
 
 function ConsentForm(props: { info: ConsentInfo }) {
-  const { client, scopes, apps, current } = props.info;
+  const { client, scopes, preselectedScopes, apps, current } = props.info;
   const navigate = useNavigate();
   const { data: account } = useQuery({ queryKey: ["me"], queryFn: me, retry: false });
 
   const hasApps = apps.length > 0;
-  const [selectedScopes, setSelectedScopes] = useState<string[]>(scopes);
+  const [selectedScopes, setSelectedScopes] = useState<string[]>(preselectedScopes);
   const [mode, setMode] = useState<AppsMode>(current?.allApps ? "all" : "selected");
   const [appIds, setAppIds] = useState<string[]>(
     current && !current.allApps ? apps.filter((a) => current.appIds.includes(a.id)).map((a) => a.id) : []

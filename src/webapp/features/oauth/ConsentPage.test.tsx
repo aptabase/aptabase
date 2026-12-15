@@ -21,7 +21,7 @@ const consent = (overrides: object = {}) => ({
     verified: false,
   },
   scopes: ["stats:read", "sessions:read"],
-  requestedScopes: ["stats:read", "sessions:read"],
+  preselectedScopes: ["stats:read", "sessions:read"],
   apps: [
     { id: "a1", name: "First App", iconPath: "", hasOwnership: true },
     { id: "a2", name: "Second App", iconPath: "", hasOwnership: false },
@@ -133,6 +133,23 @@ describe("ConsentPage", () => {
 
     await waitFor(() => expect(assign).toHaveBeenCalledWith(redirectUrl));
     expect(posted).toEqual([{ requestId: "req-1", allow: true, scopes: ["stats:read"], appIds: ["a2"] }]);
+  });
+
+  it("always offers session access, unticked when the client did not ask for it", async () => {
+    mockFetch(consent({ preselectedScopes: ["stats:read"] }));
+    renderPage();
+
+    const stats = (await screen.findByRole("checkbox", { name: /Read aggregated statistics/ })) as HTMLInputElement;
+    const sessions = screen.getByRole("checkbox", { name: /Read individual sessions and events/ }) as HTMLInputElement;
+    expect(stats.checked).toBe(true);
+    expect(sessions.checked).toBe(false);
+
+    fireEvent.click(sessions);
+    fireEvent.click(screen.getByRole("checkbox", { name: /First App/ }));
+    fireEvent.click(allowButton());
+
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(redirectUrl));
+    expect(posted).toEqual([{ requestId: "req-1", allow: true, scopes: ["stats:read", "sessions:read"], appIds: ["a1"] }]);
   });
 
   it("posts a denial with no scopes or apps on Deny", async () => {
