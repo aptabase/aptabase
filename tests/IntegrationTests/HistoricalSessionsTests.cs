@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Xunit;
 using AwesomeAssertions;
+using Aptabase.Features.Apps;
 using Aptabase.Features.Ingestion.Buffer;
 using Aptabase.Features.Stats;
 using Aptabase.IntegrationTests.Clients;
