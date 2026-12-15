@@ -11,7 +11,7 @@ const scopeInfo: Record<string, { label: string; helper: string }> = {
   },
   "sessions:read": {
     label: "Read individual sessions and events",
-    helper: "Session timelines and event properties, which may contain personal data your app sent.",
+    helper: "Session timelines and event properties.",
   },
 };
 
