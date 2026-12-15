@@ -1,10 +1,11 @@
 import { Button } from "@components/Button";
-import { SessionStartEndDateFilters, SessionsGridDisplay } from "@features/analytics/sessions/SessionsGridDisplay";
+import { SessionsGridDisplay } from "@features/analytics/sessions/SessionsGridDisplay";
 import { IconChevronLeft, IconChevronRight, IconChevronsLeft } from "@tabler/icons-react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
-import { QueryParams, historicalSessions } from "../query";
+import { HistoricalSessionsParams, SessionSortBy, historicalSessions } from "../query";
+import { SessionFilters, firstPage, isPreviousPage, nextPage, previousPage, toggleSort } from "./sessions-paging";
 import { UsersSessionsFilters } from "./UsersSessionsFilters";
 
 const SESSIONS_PAGE_SIZE = 10;
@@ -24,18 +25,16 @@ type TopFilterValue = {
 export function UserSessionsList(props: Props) {
   const location = useLocation();
   const locationStateFilters = location.state?.sessionFilters;
-  const [dateFilters, setDateFilters] = useState<SessionStartEndDateFilters>(locationStateFilters || {});
+  const [sessionFilters, setSessionFilters] = useState<SessionFilters>(locationStateFilters || {});
   const [topFilters, setTopFilters] = useState<TopFilterValue>({});
 
-  const requestParams: QueryParams = useMemo(() => {
+  const requestParams: HistoricalSessionsParams = useMemo(() => {
     const countryCode = !topFilters.country ? "" : topFilters.country;
     const appVersion = !topFilters.appVersion ? "" : topFilters.appVersion;
-    const allParams: QueryParams = {
+    const allParams: HistoricalSessionsParams = {
       appId: props.appId,
       buildMode: props.buildMode,
-      startDate: dateFilters.startDate,
-      endDate: dateFilters.endDate,
-      sessionId: dateFilters.sessionId,
+      ...sessionFilters,
       eventName: topFilters.eventName,
       osName: topFilters.osName,
       countryCode,
@@ -43,24 +42,24 @@ export function UserSessionsList(props: Props) {
     };
 
     const params = Object.fromEntries(Object.entries(allParams).filter(([_, v]) => v != null));
-    return params as QueryParams;
-  }, [props, dateFilters, topFilters]);
+    return params as HistoricalSessionsParams;
+  }, [props, sessionFilters, topFilters]);
 
   const { data, isSuccess, isPlaceholderData } = useQuery({
-    queryKey: ["historical-sessions", props.appId, props.buildMode, dateFilters, topFilters],
+    queryKey: ["historical-sessions", props.appId, props.buildMode, sessionFilters, topFilters],
     queryFn: () => historicalSessions(requestParams),
     placeholderData: keepPreviousData,
   });
 
   const sessions = [...(data || [])];
-  if (dateFilters.startDate) {
+  if (isPreviousPage(sessionFilters)) {
     sessions.reverse();
   }
 
   // When we reach first page and hit previous one more time
   useEffect(() => {
-    if (isSuccess && sessions.length === 0 && dateFilters.startDate) {
-      setDateFilters({});
+    if (isSuccess && sessions.length === 0 && isPreviousPage(sessionFilters)) {
+      setSessionFilters(firstPage(sessionFilters));
     }
   }, [sessions]);
 
@@ -68,19 +67,16 @@ export function UserSessionsList(props: Props) {
   const firstSession = sessions[0];
   const lastSession = sessions[sessions.length - 1];
   const previousPageClick = () => {
-    setDateFilters({
-      sessionId: firstSession?.id,
-      startDate: firstSession?.startedAt,
-    });
+    setSessionFilters(firstSession ? previousPage(sessionFilters, firstSession) : firstPage(sessionFilters));
   };
   const nextPageClick = () => {
-    setDateFilters({
-      endDate: lastSession?.startedAt,
-      sessionId: lastSession?.id,
-    });
+    if (lastSession) setSessionFilters(nextPage(sessionFilters, lastSession));
   };
   const firstPageClick = () => {
-    setDateFilters({});
+    setSessionFilters(firstPage(sessionFilters));
+  };
+  const sortClick = (column: SessionSortBy) => {
+    setSessionFilters(toggleSort(sessionFilters, column));
   };
 
   return (
@@ -90,19 +86,20 @@ export function UserSessionsList(props: Props) {
         <SessionsGridDisplay
           appId={props.appId}
           sessions={sessions}
-          sessionFilters={dateFilters}
+          sessionFilters={sessionFilters}
+          onSort={sortClick}
           isLoading={isPlaceholderData}
         />
       </div>
 
       <div className="flex justify-end mt-4 mr-16 ">
-        {!!dateFilters.sessionId && (
+        {!!sessionFilters.sessionId && (
           <Button disabled={isPlaceholderData} variant="ghost" onClick={firstPageClick}>
             <IconChevronsLeft></IconChevronsLeft>
             First
           </Button>
         )}
-        {(!!dateFilters.sessionId || isPlaceholderData) && (
+        {(!!sessionFilters.sessionId || isPlaceholderData) && (
           <Button disabled={isPlaceholderData} variant="ghost" onClick={previousPageClick}>
             <IconChevronLeft></IconChevronLeft>
             Previous
