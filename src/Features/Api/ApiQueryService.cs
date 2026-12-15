@@ -1,4 +1,6 @@
+using System.Data.Common;
 using System.Globalization;
+using System.Text.Json;
 using Aptabase.Features.Export;
 using Aptabase.Features.OAuth;
 using Aptabase.Features.Stats;
@@ -82,6 +84,9 @@ public class ApiQueryService : IApiQueryService
     {
         if (!principal.HasScope(OAuthScopes.StatsRead))
             return ApiError.InsufficientScope(OAuthScopes.StatsRead);
+
+        if (_limits.IsSlowed(principal.Grant.DenialSubject, out var slowedFor))
+            return ApiError.SlowedDown(slowedFor);
 
         var apps = await _access.ListReadableApps(principal.SubjectId, cancellationToken);
         return ApiResult.Ok(new
@@ -225,10 +230,10 @@ public class ApiQueryService : IApiQueryService
                 ["date_to"] = before,
                 ["session_id"] = beforeId,
                 ["window_from"] = window.FromArg,
-                ["country_code"] = request.CountryCode,
-                ["os_name"] = request.OsName,
-                ["event_name"] = request.EventName,
-                ["app_version"] = request.AppVersion,
+                ["country_code"] = NullIfEmpty(request.CountryCode),
+                ["os_name"] = NullIfEmpty(request.OsName),
+                ["event_name"] = NullIfEmpty(request.EventName),
+                ["app_version"] = NullIfEmpty(request.AppVersion),
             };
 
             return new Plan(args, async (queryArgs, ct) =>
@@ -361,8 +366,14 @@ public class ApiQueryService : IApiQueryService
         if (!principal.HasScope(scope))
             return ApiError.InsufficientScope(scope);
 
-        // 1. The app must be covered by the grant and readable by its subject right now
+        // 1. The app must be covered by the grant and readable by its subject right now.
+        // A slowed subject is turned away either way, but only after the check: requests for
+        // an app it may read are not denials, and counting them would keep a client slowed
+        // after it was fixed and revoke connections that did nothing wrong.
+        var slowed = _limits.IsSlowed(principal.Grant.DenialSubject, out var slowedFor);
         var app = await AuthorizeApp(principal, appId, cancellationToken);
+        if (slowed)
+            return ApiError.SlowedDown(slowedFor);
         if (app is null)
             return ApiError.Forbidden();
 
@@ -417,7 +428,18 @@ public class ApiQueryService : IApiQueryService
                 }
 
                 // 6. One request counts once, however many queries it fans out into
-                var data = await planned.Execute!(planned.Args, cancellationToken);
+                object data;
+                try
+                {
+                    data = await planned.Execute!(planned.Args, cancellationToken);
+                }
+                catch (Exception ex) when (IsBackendFailure(ex) && !cancellationToken.IsCancellationRequested)
+                {
+                    _logger.LogError(ex, "Query API endpoint {Endpoint} failed at the analytics backend for {AppId}", endpoint, storedAppId);
+                    await Refund(principal.GrantId, app);
+                    return ApiError.Unavailable();
+                }
+
                 _cache.Set(cacheKey, data, CacheLifetime);
                 return ApiResult.Ok(data);
             }
@@ -429,6 +451,23 @@ public class ApiQueryService : IApiQueryService
         finally
         {
             _limits.ExitQuery(principal.GrantId);
+        }
+    }
+
+    // An error status, a dropped connection, a timeout or an unreadable answer. Anything else
+    // is a bug of ours and stays a 500.
+    private static bool IsBackendFailure(Exception ex)
+        => ex is HttpRequestException or DbException or OperationCanceledException or IOException or JsonException;
+
+    private async Task Refund(string grantId, ReadableApp app)
+    {
+        try
+        {
+            await _metering.RefundAsync(grantId, app.Id, app.OwnerId, CancellationToken.None);
+        }
+        catch (DbException ex)
+        {
+            _logger.LogError(ex, "Could not refund a failed request of grant {GrantId}", grantId);
         }
     }
 
@@ -471,10 +510,11 @@ public class ApiQueryService : IApiQueryService
     }
 
     // Denials do not consume the allowance, so they get a budget of their own. A burst
-    // slows the subject down here; the gate revokes a user grant that keeps going while
-    // slowed. A service grant is never revoked by a machine: a CI job or a dashboard panel
-    // stuck on a stale app id must not take a customer's integration down. For the same
-    // reason its denials are held against that grant alone, not against its owner.
+    // slows the subject down, and a user grant that keeps asking regardless is revoked: the
+    // one making these requests, never another connection of the same user. A service grant
+    // is never revoked by a machine: a CI job or a dashboard panel stuck on a stale app id
+    // must not take a customer's integration down. For the same reason its denials are held
+    // against that grant alone, not against its owner.
     private async Task RecordDenied(ApiPrincipal principal, string appId, CancellationToken cancellationToken)
     {
         var total = await _store.RecordDenied(principal.GrantId, cancellationToken);
@@ -484,6 +524,8 @@ public class ApiQueryService : IApiQueryService
         if (total >= ApiLimits.DeniedSlowDownThreshold)
             _limits.SlowDown(principal.Grant.DenialSubject);
 
+        if (total >= ApiLimits.DeniedRevokeThreshold && !principal.Grant.IsService)
+            await _store.RevokeGrant(principal.GrantId, RevokedReason.AccessFailures, cancellationToken);
     }
 
     private async Task<IReadOnlyList<T>> Query<T>(string pipe, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken)

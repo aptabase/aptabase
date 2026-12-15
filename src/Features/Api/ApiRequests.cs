@@ -29,6 +29,24 @@ public class ApiError
 
     public static ApiError Busy(string message) => new() { Status = 429, Code = "busy", Message = message, RetryAfterSeconds = 1 };
 
+    public static ApiError SlowedDown(int retryAfterSeconds) => new()
+    {
+        Status = 429,
+        Code = "rate_limited",
+        Message = "Too many requests for apps this account cannot access. Try again later.",
+        RetryAfterSeconds = retryAfterSeconds,
+    };
+
+    // The analytics backend failed, not the caller. Its own status is never passed on: a 401
+    // or 403 from there would read as a problem with the caller's token.
+    public static ApiError Unavailable() => new()
+    {
+        Status = 503,
+        Code = "unavailable",
+        Message = "The analytics backend did not answer this query. The request was not counted, try again shortly.",
+        RetryAfterSeconds = 5,
+    };
+
     public static ApiError NotFound(string message) => new() { Status = 404, Code = "not_found", Message = message };
 }
 

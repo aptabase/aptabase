@@ -1,9 +1,13 @@
 using System.Net;
 using System.Text.Json;
 using Aptabase.Data;
+using Aptabase.Features.Stats;
 using Aptabase.IntegrationTests.Clients;
 using AwesomeAssertions;
 using Dapper;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace Aptabase.IntegrationTests;
@@ -152,6 +156,81 @@ public class QueryApiTests
             @"SELECT g.id FROM oauth_grants g INNER JOIN oauth_grants s ON s.subject_id = g.subject_id
               WHERE s.id = @clientId AND g.revoked_reason = 'access_failures'", new { clientId });
         revoked.Should().BeEmpty();
+    }
+
+    // A client that was fixed, but polls on without waiting, has to get out of the slow-down
+    [Fact]
+    public async Task Requests_For_A_Readable_App_Do_Not_Prolong_A_Slow_Down()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var other = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+        var tokens = await _oauth.ClientCredentials(clientId, secret);
+
+        for (var i = 0; i < 20; i++)
+            await _oauth.Get($"/api/v1/apps/{other.Id}/metrics", tokens.AccessToken);
+
+        var first = await _oauth.Get($"/api/v1/apps/{app.Id}/metrics", tokens.AccessToken);
+        first.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        await Task.Delay(1100);
+
+        // Also when the gate loads the grant again, with the denials on it
+        _fixture.GetService<IMemoryCache>().Remove(Aptabase.Features.Api.ApiGate.GrantCacheKey(clientId));
+        HttpResponseMessage last = first;
+        for (var i = 0; i < 25; i++)
+            last = await _oauth.Get($"/api/v1/apps/{app.Id}/metrics", tokens.AccessToken);
+
+        last.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        last.Headers.RetryAfter!.Delta.Should().BeLessThan(first.Headers.RetryAfter!.Delta!.Value);
+
+        using var cn = _fixture.GetService<IDbContext>().Connection;
+        (await cn.ExecuteScalarAsync<int>("SELECT denied_count FROM oauth_grants WHERE id = @clientId", new { clientId })).Should().Be(20);
+    }
+
+    [Fact]
+    public async Task A_Backend_Failure_Is_A_503_And_Costs_Nothing()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+        var tokens = await _oauth.ClientCredentials(clientId, secret);
+
+        var backend = new FailingQueryClient();
+        using var factory = new CustomWebApplicationFactory<Program>();
+        using var broken = factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        {
+            s.RemoveAll<IQueryClient>();
+            s.AddSingleton<IQueryClient>(backend);
+        }));
+        var client = new OAuthTestClient(broken.CreateClient());
+
+        foreach (var failure in new Exception[]
+        {
+            new HttpRequestException("bad token", null, HttpStatusCode.Unauthorized),
+            new HttpRequestException("no access", null, HttpStatusCode.Forbidden),
+            new HttpRequestException("rate limited", null, HttpStatusCode.TooManyRequests),
+            new TaskCanceledException("timeout"),
+        })
+        {
+            backend.Failure = failure;
+            var response = await client.Get($"/api/v1/apps/{app.Id}/metrics", tokens.AccessToken);
+
+            response.StatusCode.Should().Be(HttpStatusCode.ServiceUnavailable, failure.Message);
+            response.Headers.RetryAfter.Should().NotBeNull();
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString().Should().Be("unavailable");
+        }
+
+        using var cn = _fixture.GetService<IDbContext>().Connection;
+        (await cn.ExecuteScalarAsync<long>("SELECT SUM(requests) FROM api_grant_usage WHERE app_id = @appId", new { appId = app.Id })).Should().Be(0);
+    }
+
+    private class FailingQueryClient : IQueryClient
+    {
+        public Exception Failure { get; set; } = new HttpRequestException();
+
+        public Task<IEnumerable<T>> NamedQueryAsync<T>(string name, object args, CancellationToken cancellationToken) => Task.FromException<IEnumerable<T>>(Failure);
+        public Task<T> NamedQuerySingleAsync<T>(string name, object args, CancellationToken cancellationToken) where T : new() => Task.FromException<T>(Failure);
+        public Task<Stream> StreamResponseAsync(string query, CancellationToken cancellationToken) => Task.FromException<Stream>(Failure);
+        public Task<QueryResponse<T>> ApiQueryAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken) => Task.FromException<QueryResponse<T>>(Failure);
     }
 
     [Fact]

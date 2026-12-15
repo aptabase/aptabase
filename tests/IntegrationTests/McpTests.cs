@@ -138,6 +138,27 @@ public class McpTests
         usage.GetProperty("data").GetProperty("api").GetProperty("allowance").GetInt64().Should().Be(1_000);
     }
 
+    // Agents often send "" for an argument they do not use
+    [Fact]
+    public async Task Empty_Session_Filters_Are_No_Filters()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        await new IngestionClient(_fixture.CreateClient(), app.AppKey).TrackEvent(DateTime.UtcNow, "app_started", null);
+        await _fixture.GetHostedService<Aptabase.Features.Ingestion.Buffer.EventBackgroundWritter>().FlushEvents();
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id, "stats:read sessions:read");
+        var tokens = await _oauth.ClientCredentials(clientId, secret);
+
+        var sessions = await CallTool(tokens.AccessToken, "list_sessions", new
+        {
+            appId = app.Id,
+            startDate = DateTime.UtcNow.AddDays(-1).ToString("o"),
+            endDate = DateTime.UtcNow.AddDays(1).ToString("o"),
+            countryCode = "", osName = "", eventName = "", appVersion = "",
+        });
+
+        ToolJson(sessions).GetProperty("data").GetArrayLength().Should().Be(1);
+    }
+
     [Fact]
     public async Task Session_Tools_Ask_For_Step_Up_Then_Work_After_Reconsent()
     {

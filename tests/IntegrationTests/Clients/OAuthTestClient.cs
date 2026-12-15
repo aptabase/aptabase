@@ -48,18 +48,18 @@ public class OAuthTestClient
     }
 
     // Runs authorize and consent in the user's browser session and returns the code
-    public static async Task<string> Authorize(AccountClient user, string challenge, string scope = "stats:read", string[]? appIds = null, string? resource = null, string? redirectUri = null)
+    public static async Task<string> Authorize(AccountClient user, string challenge, string scope = "stats:read", string[]? appIds = null, string? resource = null, string? redirectUri = null, string? clientId = null)
     {
-        var redirect = await ApproveConsent(user, challenge, scope, appIds, resource, redirectUri);
+        var redirect = await ApproveConsent(user, challenge, scope, appIds, resource, redirectUri, clientId);
         var query = HttpUtility.ParseQueryString(new Uri(redirect).Query);
         query["iss"].Should().Be(Origin);
         query["state"].Should().Be("xyz");
         return query["code"] ?? throw new Exception($"No code in {redirect}");
     }
 
-    public static async Task<string> ApproveConsent(AccountClient user, string challenge, string scope = "stats:read", string[]? appIds = null, string? resource = null, string? redirectUri = null)
+    public static async Task<string> ApproveConsent(AccountClient user, string challenge, string scope = "stats:read", string[]? appIds = null, string? resource = null, string? redirectUri = null, string? clientId = null)
     {
-        var response = await user.Http.GetAsync(AuthorizeUrl(challenge, scope, resource: resource, redirectUri: redirectUri));
+        var response = await user.Http.GetAsync(AuthorizeUrl(challenge, scope, clientId, redirectUri, resource));
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
         response.Headers.Location!.ToString().Should().Be($"{Origin}/oauth/consent");
 
@@ -143,6 +143,17 @@ public class OAuthTestClient
         var (verifier, challenge) = NewPkce();
         var code = await Authorize(user, challenge, scope, appIds, resource);
         return await ExchangeCode(code, verifier, resource);
+    }
+
+    // A second connection of the same user, through the built-in Cursor client
+    public async Task<TokenSet> ConnectCursor(AccountClient user)
+    {
+        const string callback = "http://localhost:8787/callback";
+        var (verifier, challenge) = NewPkce();
+        var code = await Authorize(user, challenge, redirectUri: callback, clientId: "cursor");
+        var response = await ExchangeCodeRaw(code, verifier, "cursor", callback);
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        return await ReadTokens(response);
     }
 
     public static async Task<(string ClientId, string ClientSecret)> CreateServiceClient(AccountClient owner, string appId, string scopes = "stats:read")
