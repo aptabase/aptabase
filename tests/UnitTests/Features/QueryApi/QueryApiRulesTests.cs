@@ -1,13 +1,13 @@
 using Aptabase.Features;
-using Aptabase.Features.Api;
+using Aptabase.Features.QueryApi;
 using Aptabase.Features.Billing;
 using Aptabase.Features.Stats;
 using AwesomeAssertions;
 using Xunit;
 
-namespace Aptabase.UnitTests.Features.Api;
+namespace Aptabase.UnitTests.Features.QueryApi;
 
-public class ApiRulesTests
+public class QueryApiRulesTests
 {
     private static readonly DateTime Now = new(2026, 11, 14, 10, 7, 33, DateTimeKind.Utc);
 
@@ -21,7 +21,7 @@ public class ApiRulesTests
     [InlineData(103481L, "Scale")]
     public void Tier_follows_the_plan_billing_resolved(long variantId, string expected)
     {
-        ApiTier.FromPlan(SubscriptionPlan.GetByVariantId(variantId)).Name.Should().Be(expected);
+        QueryApiTier.FromPlan(SubscriptionPlan.GetByVariantId(variantId)).Name.Should().Be(expected);
     }
 
     [Fact]
@@ -30,17 +30,17 @@ public class ApiRulesTests
         var freePlan = SubscriptionPlan.GetFreeVariant(new FreeSubscription { FreeQuota = 20_000 });
         var trial = SubscriptionPlan.GetFreeVariant(new FreeSubscription { FreeTrialEndsAt = Now.AddDays(10) });
 
-        ApiTier.FromPlan(trial).Should().Be(ApiTier.Free);
+        QueryApiTier.FromPlan(trial).Should().Be(QueryApiTier.Free);
 
-        var tier = ApiTier.FromPlan(freePlan);
-        tier.Should().Be(ApiTier.Free);
+        var tier = QueryApiTier.FromPlan(freePlan);
+        tier.Should().Be(QueryApiTier.Free);
         tier.MonthlyRequests.Should().Be(1_000);
         tier.MaxWindowDays.Should().Be(30);
         tier.MaxServiceClients.Should().Be(1);
     }
 
-    private static (ApiWindow? Window, ApiError? Error) Resolve(StatsRequest request, int? maxDays = null)
-        => ApiValidation.ResolveWindow(request, Now, maxDays);
+    private static (QueryApiWindow? Window, QueryApiError? Error) Resolve(StatsRequest request, int? maxDays = null)
+        => QueryApiValidation.ResolveWindow(request, Now, maxDays);
 
     [Fact]
     public void Default_period_is_the_last_24_hours_anchored_to_five_minutes()
@@ -146,9 +146,9 @@ public class ApiRulesTests
     [Fact]
     public void Filters_refuse_commas_and_long_values()
     {
-        ApiValidation.ValidateFilters(new StatsRequest { CountryCode = "US", EventName = "it's fine" }).Should().BeNull();
-        ApiValidation.ValidateFilters(new StatsRequest { CountryCode = "US,DE" }).Should().NotBeNull();
-        ApiValidation.ValidateFilters(new StatsRequest { EventName = new string('x', 201) }).Should().NotBeNull();
+        QueryApiValidation.ValidateFilters(new StatsRequest { CountryCode = "US", EventName = "it's fine" }).Should().BeNull();
+        QueryApiValidation.ValidateFilters(new StatsRequest { CountryCode = "US,DE" }).Should().NotBeNull();
+        QueryApiValidation.ValidateFilters(new StatsRequest { EventName = new string('x', 201) }).Should().NotBeNull();
     }
 
     [Theory]
@@ -169,25 +169,25 @@ public class ApiRulesTests
     [Fact]
     public void Dimensions_map_to_a_fixed_set_of_columns()
     {
-        ApiValidation.Dimensions.Values.Should().BeEquivalentTo(
+        QueryApiValidation.Dimensions.Values.Should().BeEquivalentTo(
             ["country_code", "region_name", "os_name", "os_version", "device_model", "app_version", "app_build_number", "event_name"]);
-        ApiValidation.Dimensions.ContainsKey("user_id").Should().BeFalse();
-        ApiValidation.Dimensions.ContainsKey("Country").Should().BeFalse();
+        QueryApiValidation.Dimensions.ContainsKey("user_id").Should().BeFalse();
+        QueryApiValidation.Dimensions.ContainsKey("Country").Should().BeFalse();
     }
 
     [Fact]
     public void Billing_pipes_are_not_reachable_from_the_query_api()
     {
-        ApiQueryService.AllowedPipes.Should().NotContain(p => p.Contains("billing"));
-        ApiQueryService.AllowedPipes.Should().NotContain("live_geo__v1");
-        ApiQueryService.AllowedPipes.Should().HaveCount(8);
+        QueryApiService.AllowedPipes.Should().NotContain(p => p.Contains("billing"));
+        QueryApiService.AllowedPipes.Should().NotContain("live_geo__v1");
+        QueryApiService.AllowedPipes.Should().HaveCount(8);
     }
 
     [Fact]
     public void Cache_key_keeps_a_filter_value_from_posing_as_another_filter()
     {
         // The value of one filter spells out a second one...
-        var forged = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?>
+        var forged = QueryApiService.CacheKey("app1", "metrics", new Dictionary<string, string?>
         {
             ["app_id"] = "app1",
             ["device_model"] = "X&event_name=Foo",
@@ -196,7 +196,7 @@ public class ApiRulesTests
         });
 
         // ...which must not be the entry of the query that really has both
-        var honest = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?>
+        var honest = QueryApiService.CacheKey("app1", "metrics", new Dictionary<string, string?>
         {
             ["app_id"] = "app1",
             ["device_model"] = "X",
@@ -205,26 +205,26 @@ public class ApiRulesTests
         });
 
         forged.Should().NotBe(honest);
-        honest.Should().Be("api:app1:metrics:app_id=app1&device_model=X&event_name=Foo&os_name=iOS");
+        honest.Should().Be("query-api:app1:metrics:app_id=app1&device_model=X&event_name=Foo&os_name=iOS");
     }
 
     [Fact]
     public void Cache_key_does_not_depend_on_argument_order_and_skips_unset_filters()
     {
-        var a = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?> { ["os_name"] = "iOS", ["country_code"] = "DE", ["event_name"] = null });
-        var b = ApiQueryService.CacheKey("app1", "metrics", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" });
+        var a = QueryApiService.CacheKey("app1", "metrics", new Dictionary<string, string?> { ["os_name"] = "iOS", ["country_code"] = "DE", ["event_name"] = null });
+        var b = QueryApiService.CacheKey("app1", "metrics", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" });
 
         a.Should().Be(b);
-        ApiQueryService.CacheKey("app1", "timeseries", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" }).Should().NotBe(a);
-        ApiQueryService.CacheKey("app1_DEBUG", "metrics", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" }).Should().NotBe(a);
+        QueryApiService.CacheKey("app1", "timeseries", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" }).Should().NotBe(a);
+        QueryApiService.CacheKey("app1_DEBUG", "metrics", new Dictionary<string, string?> { ["country_code"] = "DE", ["os_name"] = "iOS" }).Should().NotBe(a);
     }
 
     [Fact]
     public void Rate_limit_is_per_grant_and_per_minute()
     {
-        var limits = new ApiLimits();
+        var limits = new QueryApiLimits();
 
-        Enumerable.Range(0, ApiLimits.RequestsPerMinute).All(_ => limits.TryCountRequest("grant-a", out var _)).Should().BeTrue();
+        Enumerable.Range(0, QueryApiLimits.RequestsPerMinute).All(_ => limits.TryCountRequest("grant-a", out var _)).Should().BeTrue();
         limits.TryCountRequest("grant-a", out var retryAfter).Should().BeFalse();
         retryAfter.Should().BeInRange(1, 60);
         limits.TryCountRequest("grant-b", out _).Should().BeTrue("limits are per grant");
@@ -233,13 +233,13 @@ public class ApiRulesTests
     [Fact]
     public void Protocol_messages_do_not_use_up_the_query_rate_limit()
     {
-        var limits = new ApiLimits();
+        var limits = new QueryApiLimits();
 
-        Enumerable.Range(0, ApiLimits.RequestsPerMinute).All(_ => limits.TryCountRequest("g", out var _)).Should().BeTrue();
+        Enumerable.Range(0, QueryApiLimits.RequestsPerMinute).All(_ => limits.TryCountRequest("g", out var _)).Should().BeTrue();
         limits.TryCountRequest("g", out _).Should().BeFalse();
 
         // A grant that used up its minute can still connect
-        Enumerable.Range(0, ApiLimits.ProtocolRequestsPerMinute).All(_ => limits.TryCountProtocolRequest("g", out var _)).Should().BeTrue();
+        Enumerable.Range(0, QueryApiLimits.ProtocolRequestsPerMinute).All(_ => limits.TryCountProtocolRequest("g", out var _)).Should().BeTrue();
         limits.TryCountProtocolRequest("g", out _).Should().BeFalse("a reconnect loop is still stopped");
     }
 
@@ -252,7 +252,7 @@ public class ApiRulesTests
     [InlineData("""[{"jsonrpc":"2.0","id":1,"method":"initialize"}]""", false, null)]
     public void Only_a_single_non_tool_message_is_a_protocol_message(string json, bool isProtocol, string? tool)
     {
-        var message = ApiGate.ClassifyMcpMessage(System.Text.Json.JsonDocument.Parse(json).RootElement);
+        var message = QueryApiGate.ClassifyMcpMessage(System.Text.Json.JsonDocument.Parse(json).RootElement);
 
         message.IsProtocol.Should().Be(isProtocol);
         message.Tool.Should().Be(tool);
@@ -261,9 +261,9 @@ public class ApiRulesTests
     [Fact]
     public void Concurrent_queries_are_capped_per_grant()
     {
-        var limits = new ApiLimits();
+        var limits = new QueryApiLimits();
 
-        Enumerable.Range(0, ApiLimits.ConcurrentQueriesPerGrant).All(_ => limits.TryEnterQuery("g")).Should().BeTrue();
+        Enumerable.Range(0, QueryApiLimits.ConcurrentQueriesPerGrant).All(_ => limits.TryEnterQuery("g")).Should().BeTrue();
         limits.TryEnterQuery("g").Should().BeFalse();
         limits.TryEnterQuery("other").Should().BeTrue();
 
@@ -274,8 +274,8 @@ public class ApiRulesTests
     [Fact]
     public void Next_reset_is_the_first_of_next_month_utc()
     {
-        ApiMetering.NextReset(new DateTime(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc)).Should().Be(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc));
-        ApiMetering.NextReset(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc)).Should().Be(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
+        QueryApiMetering.NextReset(new DateTime(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc)).Should().Be(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        QueryApiMetering.NextReset(new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc)).Should().Be(new DateTime(2026, 12, 1, 0, 0, 0, DateTimeKind.Utc));
     }
 
     [Fact]

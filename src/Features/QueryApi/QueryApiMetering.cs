@@ -1,7 +1,7 @@
 using Aptabase.Data;
 using Dapper;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
 public record QuotaDecision(bool Allowed, long Used, long? Allowance, DateTime ResetsAt)
 {
@@ -30,7 +30,7 @@ public class OwnerApiUsageRow
     public long Rejected { get; set; }
 }
 
-public interface IApiMetering
+public interface IQueryApiMetering
 {
     /// <summary>Counts one request against the owner's monthly allowance, or refuses it.</summary>
     Task<QuotaDecision> CountAsync(string grantId, string appId, string ownerId, long? allowance, CancellationToken cancellationToken);
@@ -50,23 +50,23 @@ public interface IApiMetering
 /// owner's total is the sum of their rows, so the quota decision and the usage views read
 /// the same numbers and cannot disagree. Months are UTC, like the events quota.
 /// </summary>
-public class ApiMetering : IApiMetering
+public class QueryApiMetering : IQueryApiMetering
 {
     private const string Period = "date_trunc('month', timezone('utc', now()))::date";
 
     private const string Upsert = $@"
-        INSERT INTO api_grant_usage (grant_id, app_id, period, owner_id, requests, rejected, modified_at)
+        INSERT INTO query_api_usage (grant_id, app_id, period, owner_id, requests, rejected, modified_at)
         VALUES (@grantId, @appId, {Period}, @ownerId, 1, 0, now())
         ON CONFLICT (grant_id, app_id, period, owner_id)
-        DO UPDATE SET requests = api_grant_usage.requests + 1, modified_at = now()";
+        DO UPDATE SET requests = query_api_usage.requests + 1, modified_at = now()";
 
     private const string OwnerSum = $@"
-        SELECT COALESCE(SUM(requests), 0)::bigint FROM api_grant_usage
+        SELECT COALESCE(SUM(requests), 0)::bigint FROM query_api_usage
         WHERE owner_id = @ownerId AND period = {Period}";
 
     private readonly IDbContext _db;
 
-    public ApiMetering(IDbContext db)
+    public QueryApiMetering(IDbContext db)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
     }
@@ -103,7 +103,7 @@ public class ApiMetering : IApiMetering
         if (used > allowance.Value)
         {
             await cn.ExecuteAsync(new CommandDefinition(
-                $@"UPDATE api_grant_usage SET requests = requests - 1, rejected = rejected + 1
+                $@"UPDATE query_api_usage SET requests = requests - 1, rejected = rejected + 1
                    WHERE grant_id = @grantId AND app_id = @appId AND owner_id = @ownerId AND period = {Period}",
                 args, tx, cancellationToken: cancellationToken));
             await tx.CommitAsync(cancellationToken);
@@ -118,7 +118,7 @@ public class ApiMetering : IApiMetering
     {
         using var cn = _db.Connection;
         await cn.ExecuteAsync(new CommandDefinition(
-            $@"UPDATE api_grant_usage SET requests = requests - 1, modified_at = now()
+            $@"UPDATE query_api_usage SET requests = requests - 1, modified_at = now()
                WHERE grant_id = @grantId AND app_id = @appId AND owner_id = @ownerId AND period = {Period} AND requests > 0",
             new { grantId, appId, ownerId }, cancellationToken: cancellationToken));
     }
@@ -139,7 +139,7 @@ public class ApiMetering : IApiMetering
             $@"SELECT g.id AS grant_id, g.kind, g.client_name, g.subject_id,
                       s.name AS subject_name, s.email AS subject_email,
                       u.requests, u.rejected, g.last_used_at, g.revoked_at
-               FROM api_grant_usage u
+               FROM query_api_usage u
                INNER JOIN oauth_grants g ON g.id = u.grant_id
                INNER JOIN users s ON s.id = g.subject_id
                WHERE u.app_id = @appId AND u.owner_id = @ownerId AND u.period = {Period}
@@ -153,7 +153,7 @@ public class ApiMetering : IApiMetering
         return await cn.QueryAsync<OwnerApiUsageRow>(new CommandDefinition(
             $@"SELECT a.id AS app_id, a.name AS app_name,
                       SUM(u.requests)::bigint AS requests, SUM(u.rejected)::bigint AS rejected
-               FROM api_grant_usage u
+               FROM query_api_usage u
                INNER JOIN apps a ON a.id = u.app_id
                WHERE u.owner_id = @ownerId AND u.period = {Period}
                GROUP BY a.id, a.name

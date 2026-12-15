@@ -2,7 +2,7 @@ using Aptabase.Data;
 using Dapper;
 using Microsoft.Extensions.Caching.Memory;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
 public class ReadableApp
 {
@@ -13,7 +13,7 @@ public class ReadableApp
     public bool HasOwnership { get; set; }
 }
 
-public interface IApiAccess
+public interface IQueryApiAccess
 {
     /// <summary>Every app the user can read right now: owned or shared, not deleted, owner not locked.</summary>
     Task<IReadOnlyList<ReadableApp>> ListReadableApps(string userId, CancellationToken cancellationToken);
@@ -27,7 +27,7 @@ public interface IApiAccess
 /// email, so the subject's current email is read in the same statement instead of being
 /// trusted from a token or a cookie.
 /// </summary>
-public class ApiAccess : IApiAccess
+public class QueryApiAccess : IQueryApiAccess
 {
     private const string Sql = @"
         SELECT a.id, a.name, COALESCE(a.icon_path, '') AS icon_path, a.owner_id, (a.owner_id = su.id) AS has_ownership
@@ -40,7 +40,7 @@ public class ApiAccess : IApiAccess
 
     private readonly IDbContext _db;
 
-    public ApiAccess(IDbContext db)
+    public QueryApiAccess(IDbContext db)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
     }
@@ -67,14 +67,14 @@ public class ApiAccess : IApiAccess
 /// <see cref="Invalidate"/>, so the instance that made the change stops serving the old
 /// answer at once. Other instances catch up when their copy expires.
 /// </summary>
-public static class ApiAccessCache
+public static class QueryApiAccessCache
 {
-    private static string GenerationKey(string appId) => $"api-access-gen:{appId}";
+    private static string GenerationKey(string appId) => $"query-api-access-gen:{appId}";
 
     public static string Key(IMemoryCache cache, string grantId, string appId)
     {
         var generation = cache.TryGetValue<string>(GenerationKey(appId), out var value) ? value : "0";
-        return $"api-access:{appId}:{generation}:{grantId}";
+        return $"query-api-access:{appId}:{generation}:{grantId}";
     }
 
     public static void Invalidate(IMemoryCache cache, string appId)

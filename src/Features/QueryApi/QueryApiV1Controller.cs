@@ -4,9 +4,9 @@ using Aptabase.Features.OAuth;
 using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
-public static class ApiJson
+public static class QueryApiJson
 {
     public static readonly JsonSerializerOptions Options = new()
     {
@@ -15,7 +15,7 @@ public static class ApiJson
         DefaultIgnoreCondition = JsonIgnoreCondition.Never,
     };
 
-    public static object ErrorBody(ApiError error)
+    public static object ErrorBody(QueryApiError error)
     {
         if (error.Quota is null)
             return new { Error = error.Code, error.Message };
@@ -32,7 +32,7 @@ public static class ApiJson
 }
 
 /// <summary>
-/// The REST surface of the query API. Authentication happened in <see cref="ApiGate"/>,
+/// The REST surface of the query API. Authentication happened in <see cref="QueryApiGate"/>,
 /// which runs in front of every route here except the OpenAPI document. Everything else
 /// is one call into the shared query layer.
 /// </summary>
@@ -41,12 +41,12 @@ public static class ApiJson
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [ApiExplorerSettings(GroupName = "v1")]
 [Produces("application/json")]
-public class ApiV1Controller : Controller
+public class QueryApiV1Controller : Controller
 {
-    private readonly IApiQueryService _queries;
+    private readonly IQueryApiService _queries;
     private readonly EnvSettings _env;
 
-    public ApiV1Controller(IApiQueryService queries, EnvSettings env)
+    public QueryApiV1Controller(IQueryApiService queries, EnvSettings env)
     {
         _queries = queries ?? throw new ArgumentNullException(nameof(queries));
         _env = env ?? throw new ArgumentNullException(nameof(env));
@@ -101,10 +101,10 @@ public class ApiV1Controller : Controller
     public async Task<IActionResult> Usage(string appId, CancellationToken cancellationToken)
         => Respond(await _queries.GetUsage(HttpContext.GetApiPrincipal(), appId, cancellationToken));
 
-    private IActionResult Respond(ApiResult result)
+    private IActionResult Respond(QueryApiResult result)
     {
         if (result.Error is null)
-            return new JsonResult(result.Data, ApiJson.Options);
+            return new JsonResult(result.Data, QueryApiJson.Options);
 
         var error = result.Error;
         if (error.RetryAfterSeconds.HasValue)
@@ -112,8 +112,8 @@ public class ApiV1Controller : Controller
 
         // Tells an OAuth client which scope to ask for in a step-up authorization
         if (error.RequiredScope is not null)
-            Response.Headers.WWWAuthenticate = ApiGate.ChallengeHeader(_env, "insufficient_scope", error.RequiredScope);
+            Response.Headers.WWWAuthenticate = QueryApiGate.ChallengeHeader(_env, "insufficient_scope", error.RequiredScope);
 
-        return new JsonResult(ApiJson.ErrorBody(error), ApiJson.Options) { StatusCode = error.Status };
+        return new JsonResult(QueryApiJson.ErrorBody(error), QueryApiJson.Options) { StatusCode = error.Status };
     }
 }

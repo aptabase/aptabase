@@ -80,7 +80,7 @@ public class McpTests
         if (DateTime.UtcNow.Second > 50)
             await Task.Delay(TimeSpan.FromSeconds(61 - DateTime.UtcNow.Second));
 
-        for (var i = 0; i < Aptabase.Features.Api.ApiLimits.RequestsPerMinute; i++)
+        for (var i = 0; i < Aptabase.Features.QueryApi.QueryApiLimits.RequestsPerMinute; i++)
             (await _oauth.Get("/api/v1/apps", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
 
         (await _oauth.Get("/api/v1/apps", tokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);

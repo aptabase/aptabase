@@ -151,7 +151,7 @@ public class QueryApiLifecycleTests
     {
         using var cn = _fixture.GetService<IDbContext>().Connection;
         var rows = await cn.QueryAsync<(string, long)>(
-            @"SELECT u.email, g.requests FROM api_grant_usage g
+            @"SELECT u.email, g.requests FROM query_api_usage g
               INNER JOIN users u ON u.id = g.owner_id
               WHERE g.app_id = @appId", new { appId });
         return rows.Select(r => new UsageRow(r.Item1, r.Item2)).ToArray();

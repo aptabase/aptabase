@@ -1,7 +1,7 @@
 using Aptabase.Data;
 using Aptabase.Data.Migrations;
 using Aptabase.Features;
-using Aptabase.Features.Api;
+using Aptabase.Features.QueryApi;
 using Aptabase.Features.OAuth;
 using Aptabase.Features.Apps;
 using Aptabase.Features.Authentication;
@@ -218,10 +218,10 @@ public partial class Program
             });
             // Query API traffic goes out with its own token: a separate line in Tinybird's
             // statistics and a kill switch that leaves the dashboard alone
-            builder.Services.AddHttpClient("TinybirdApi", client =>
+            builder.Services.AddHttpClient("TinybirdQueryApi", client =>
             {
                 client.BaseAddress = new Uri(appEnv.TinybirdBaseUrl);
-                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", appEnv.TinybirdApiToken);
+                client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", appEnv.TinybirdQueryApiToken);
             });
         }
 

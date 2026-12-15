@@ -1,4 +1,4 @@
-using Aptabase.Features.Api;
+using Aptabase.Features.QueryApi;
 using Dapper;
 using Aptabase.Data;
 using Aptabase.Features.Blob;
@@ -195,7 +195,7 @@ public class AppsController : Controller
         // polls the deleted app would do nothing but collect denials.
         await _oauthStore.RevokeServiceGrantsOfApp(app.Id, RevokedReason.AppDeleted, HttpContext.RequestAborted);
 
-        ApiAccessCache.Invalidate(HttpContext, app.Id);
+        QueryApiAccessCache.Invalidate(HttpContext, app.Id);
 
         return Ok(new { });
     }
@@ -285,7 +285,7 @@ public class AppsController : Controller
             email,
         });
 
-        ApiAccessCache.Invalidate(HttpContext, appId);
+        QueryApiAccessCache.Invalidate(HttpContext, appId);
 
         return Ok(new { });
     }
@@ -464,7 +464,7 @@ public class AppsController : Controller
                         new { appId, purpose = purpose.ToString(), completedAt = DateTime.UtcNow }, transaction);
 
                     transaction.Commit();
-                    ApiAccessCache.Invalidate(HttpContext, appId);
+                    QueryApiAccessCache.Invalidate(HttpContext, appId);
                 }
                 catch
                 {

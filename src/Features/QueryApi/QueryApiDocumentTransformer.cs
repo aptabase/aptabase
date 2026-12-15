@@ -1,17 +1,17 @@
 using Microsoft.AspNetCore.OpenApi;
 using Microsoft.OpenApi;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
 /// <summary>
 /// Adds what the generator cannot infer to the OpenAPI document: where the API lives,
 /// and that every operation needs an OAuth 2.1 bearer token.
 /// </summary>
-public class ApiDocumentTransformer : IOpenApiDocumentTransformer
+public class QueryApiDocumentTransformer : IOpenApiDocumentTransformer
 {
     private readonly EnvSettings _env;
 
-    public ApiDocumentTransformer(EnvSettings env)
+    public QueryApiDocumentTransformer(EnvSettings env)
     {
         _env = env;
     }

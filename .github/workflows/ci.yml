@@ -134,9 +134,9 @@ jobs:
 
           # The token and the allowlist in the backend must name the same pipes
           declared=$(grep -l 'TOKEN "aptabase-query-api"' etc/tinybird/endpoints/*.pipe | xargs -n1 basename | sed 's/\.pipe$//' | sort | tr '\n' ' ')
-          allowed=$(sed -n '/AllowedPipes = /,/};/p' src/Features/Api/ApiQueryService.cs | grep -o '"[a-z_0-9]*"' | tr -d '"' | sort | tr '\n' ' ')
+          allowed=$(sed -n '/AllowedPipes = /,/};/p' src/Features/QueryApi/QueryApiService.cs | grep -o '"[a-z_0-9]*"' | tr -d '"' | sort | tr '\n' ' ')
           if [ "$declared" != "$allowed" ]; then
-            echo "::error::Pipes with the aptabase-query-api token ($declared) differ from ApiQueryService.AllowedPipes ($allowed)"
+            echo "::error::Pipes with the aptabase-query-api token ($declared) differ from QueryApiService.AllowedPipes ($allowed)"
             failed=1
           fi
           exit $failed

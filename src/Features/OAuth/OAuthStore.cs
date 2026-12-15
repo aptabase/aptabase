@@ -298,7 +298,7 @@ public class OAuthStore : IOAuthStore
 
     // The bearer gate keeps a grant for up to a minute. On the instance that changed it,
     // the change is visible at once; the others catch up when their copy expires.
-    private void Forget(string grantId) => _cache.Remove(Api.ApiGate.GrantCacheKey(grantId));
+    private void Forget(string grantId) => _cache.Remove(QueryApi.QueryApiGate.GrantCacheKey(grantId));
 
     private static async Task<bool> RevokeGrant(DbConnection cn, DbTransaction tx, string grantId, string reason, CancellationToken cancellationToken)
     {

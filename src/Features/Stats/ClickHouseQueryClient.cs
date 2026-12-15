@@ -24,7 +24,7 @@ public class ClickHouseQueryClient : IQueryClient
         return await _conn.QueryAsync<T>(query, cancellationToken);
     }
 
-    public async Task<QueryResponse<T>> ApiQueryAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken)
+    public async Task<QueryResponse<T>> QueryApiAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken)
     {
         var dict = args.ToDictionary(a => a.Key, a => a.Value is null ? null : ClickHouseSql.Escape(a.Value));
         var template = await ReadNamedQuery(name);
