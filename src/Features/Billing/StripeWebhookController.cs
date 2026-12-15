@@ -73,10 +73,10 @@ public class StripeWebhookController : Controller
             return Ok(new { message = "Ignoring unknown subscription" });
         }
 
-        return await StoreSubscription(sub);
+        return await StoreSubscription(sub, cancellationToken);
     }
 
-    private async Task<IActionResult> StoreSubscription(StripeSubscription sub)
+    private async Task<IActionResult> StoreSubscription(StripeSubscription sub, CancellationToken cancellationToken)
     {
         // One Stripe account sells for every region, and each region gets every event
         if (sub.Region is not null && sub.Region != _region)
@@ -129,17 +129,13 @@ public class StripeWebhookController : Controller
             return Ok(new { message = "Ignoring subscription of an unknown user" });
         }
 
-        // A new subscription or a switch of plan wipes the overuse history, so the next time
-        // the account goes over its limit it starts with a soft lock again. A renewal or any
-        // other update of the same plan keeps it.
-        if (stored?.VariantId != sub.VariantId)
-        {
-            await _db.Connection.ExecuteAsync(
-                @"UPDATE users SET last_overuse_at = null WHERE id = @ownerId",
-                new { ownerId });
-        }
+        await using var cn = _db.Connection;
+        await cn.OpenAsync(cancellationToken);
+        await using var tx = await cn.BeginTransactionAsync(cancellationToken);
 
-        await _db.Connection.ExecuteAsync(
+        await LockRelease.Apply(cn, tx, ownerId, sub.Id, sub.Status, sub.VariantId.Value);
+
+        await cn.ExecuteAsync(
             @"INSERT INTO subscriptions
                 (id, provider, owner_id, customer_id, product_id, variant_id, status, ends_at)
             VALUES
@@ -161,17 +157,9 @@ public class StripeWebhookController : Controller
                 variantId = sub.VariantId.Value,
                 status = sub.Status,
                 endsAt = sub.EndsAt,
-            });
+            }, tx);
 
-        // Only a subscription that is being paid for lifts a lock, as for LemonSqueezy. A cancelled
-        // one keeps its plan until the end date, but cancelling must not let an account that is
-        // over its limit resume.
-        if (sub.Status is "active" or "on_trial")
-        {
-            await _db.Connection.ExecuteAsync(
-                @"UPDATE users SET lock_reason = null, lock_level = null, locked_at = null WHERE id = @ownerId",
-                new { ownerId });
-        }
+        await tx.CommitAsync(cancellationToken);
 
         return Ok(new { });
     }

@@ -81,11 +81,11 @@ public class LemonSqueezyWebhookController : Controller
         }
 
         return isSubscriptionEvent
-            ? await HandleSubscriptionChanged(ev, hasRegion)
+            ? await HandleSubscriptionChanged(ev, hasRegion, cancellationToken)
             : await HandleUnknownEvent(ev);
     }
 
-    private async Task<IActionResult> HandleSubscriptionChanged(WebhookEvent ev, bool hasRegion)
+    private async Task<IActionResult> HandleSubscriptionChanged(WebhookEvent ev, bool hasRegion, CancellationToken cancellationToken)
     {
         var body = JsonSerializer.Deserialize<SubscriptionAttributes>(ev.Data.Attributes, LemonSqueezyClient.JsonSettings);
 
@@ -122,17 +122,6 @@ public class LemonSqueezyWebhookController : Controller
             return BadRequest(new { message = "Missing 'user_id' on meta.custom_data" });
         }
 
-        // Only a subscription that is being paid for releases the owner's lock. A cancellation,
-        // an expiry, a pause or a failed payment arrives as subscription_updated too, and would
-        // otherwise let an over-quota account resume ingestion.
-        if (body.Status is "active" or "on_trial")
-        {
-            await _db.Connection.ExecuteAsync(
-                @"UPDATE users SET lock_reason = null, lock_level = null, locked_at = null WHERE id = @ownerId",
-                new { ownerId }
-            );
-        }
-
         if (body.Status == "expired")
         {
             await _db.Connection.ExecuteAsync(
@@ -144,21 +133,13 @@ public class LemonSqueezyWebhookController : Controller
         }
         else
         {
-            // A new subscription or a switch of plan wipes the overuse history, so the next time
-            // the account goes over its limit it starts with a soft lock again. A renewal or any
-            // other update of the same plan keeps it.
-            var storedVariantId = await _db.Connection.QueryFirstOrDefaultAsync<long?>(
-                @"SELECT variant_id FROM subscriptions WHERE id = @subId",
-                new { subId });
+            await using var cn = _db.Connection;
+            await cn.OpenAsync(cancellationToken);
+            await using var tx = await cn.BeginTransactionAsync(cancellationToken);
 
-            if (storedVariantId != body.VariantID)
-            {
-                await _db.Connection.ExecuteAsync(
-                    @"UPDATE users SET last_overuse_at = null WHERE id = @ownerId",
-                    new { ownerId });
-            }
+            await LockRelease.Apply(cn, tx, ownerId, subId, body.Status, body.VariantID);
 
-            await _db.Connection.ExecuteAsync(
+            await cn.ExecuteAsync(
                 @"INSERT INTO subscriptions
                     (id, provider, owner_id, customer_id, product_id, variant_id, status, ends_at)
                 VALUES
@@ -179,7 +160,9 @@ public class LemonSqueezyWebhookController : Controller
                 variantId = body.VariantID,
                 status = body.Status,
                 endsAt = body.EndsAt,
-            });
+            }, tx);
+
+            await tx.CommitAsync(cancellationToken);
         }
 
         return Ok(new {});
