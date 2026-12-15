@@ -4,7 +4,7 @@ using Aptabase.Features.OAuth;
 using ModelContextProtocol.Protocol;
 using ModelContextProtocol.Server;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
 /// <summary>
 /// The MCP surface of the query API. Each tool is a thin shell over the same query layer
@@ -36,16 +36,16 @@ public class McpTools
     private const string EndDateHelp = "ISO 8601 end date-time, UTC (use with startDate instead of period)";
     private const string GranularityHelp = "hour, day or month. Derived from the period when omitted. hour is only available for windows of up to 7 days.";
 
-    private readonly IApiQueryService _queries;
+    private readonly IQueryApiService _queries;
     private readonly IHttpContextAccessor _http;
 
-    public McpTools(IApiQueryService queries, IHttpContextAccessor http)
+    public McpTools(IQueryApiService queries, IHttpContextAccessor http)
     {
         _queries = queries ?? throw new ArgumentNullException(nameof(queries));
         _http = http ?? throw new ArgumentNullException(nameof(http));
     }
 
-    private ApiPrincipal Principal => (_http.HttpContext ?? throw new InvalidOperationException("No HTTP request.")).GetApiPrincipal();
+    private QueryApiPrincipal Principal => (_http.HttpContext ?? throw new InvalidOperationException("No HTTP request.")).GetApiPrincipal();
 
     [McpServerTool(Name = "list_apps", Title = "List apps", ReadOnly = true, Idempotent = true, OpenWorld = false)]
     [Description("List the Aptabase apps this connection can read (id, name, ownership). Call this first to get an app id.")]
@@ -178,12 +178,12 @@ public class McpTools
         return request;
     }
 
-    private static CallToolResult Result(ApiResult result)
+    private static CallToolResult Result(QueryApiResult result)
     {
         if (result.Error is null)
-            return new CallToolResult { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result.Data, ApiJson.Options) }] };
+            return new CallToolResult { Content = [new TextContentBlock { Text = JsonSerializer.Serialize(result.Data, QueryApiJson.Options) }] };
 
-        var error = new ApiError
+        var error = new QueryApiError
         {
             Status = result.Error.Status,
             Code = result.Error.Code,
@@ -196,7 +196,7 @@ public class McpTools
         return new CallToolResult
         {
             IsError = true,
-            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(ApiJson.ErrorBody(error), ApiJson.Options) }],
+            Content = [new TextContentBlock { Text = JsonSerializer.Serialize(QueryApiJson.ErrorBody(error), QueryApiJson.Options) }],
         };
     }
 

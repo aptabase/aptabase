@@ -1,6 +1,6 @@
 using Aptabase.Features.OAuth;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
 public static class QueryApiExtensions
 {
@@ -12,11 +12,11 @@ public static class QueryApiExtensions
         services.AddSingleton<IClientResolver, ClientResolver>();
         services.AddSingleton<TokenFailureLimiter>();
 
-        services.AddSingleton<ApiLimits>();
-        services.AddSingleton<IApiAccess, ApiAccess>();
-        services.AddSingleton<IApiTiers, ApiTiers>();
-        services.AddSingleton<IApiMetering, ApiMetering>();
-        services.AddSingleton<IApiQueryService, ApiQueryService>();
+        services.AddSingleton<QueryApiLimits>();
+        services.AddSingleton<IQueryApiAccess, QueryApiAccess>();
+        services.AddSingleton<IQueryApiTiers, QueryApiTiers>();
+        services.AddSingleton<IQueryApiMetering, QueryApiMetering>();
+        services.AddSingleton<IQueryApiService, QueryApiService>();
 
         // Stateless Streamable HTTP: no session affinity, so it works behind a load balancer
         // with several instances, and every request is authenticated on its own
@@ -32,7 +32,7 @@ public static class QueryApiExtensions
         services.AddOpenApi("v1", options =>
         {
             options.ShouldInclude = description => description.RelativePath?.StartsWith("api/v1", StringComparison.OrdinalIgnoreCase) == true;
-            options.AddDocumentTransformer<ApiDocumentTransformer>();
+            options.AddDocumentTransformer<QueryApiDocumentTransformer>();
         });
 
         return services;
@@ -42,11 +42,11 @@ public static class QueryApiExtensions
     {
         // In front of /api/v1 and /mcp, after CORS so that a 401 still carries the headers
         // a browser-based client needs to read it
-        app.UseWhen(context => ApiGate.Covers(context.Request.Path), branch => branch.UseMiddleware<ApiGate>());
+        app.UseWhen(context => QueryApiGate.Covers(context.Request.Path), branch => branch.UseMiddleware<QueryApiGate>());
 
         app.MapMcp("/mcp").RequireCors(OAuthController.PublicCorsPolicy).ExcludeFromDescription();
 
-        app.MapOpenApi(ApiGate.OpenApiPath).RequireCors(OAuthController.PublicCorsPolicy);
+        app.MapOpenApi(QueryApiGate.OpenApiPath).RequireCors(OAuthController.PublicCorsPolicy);
 
         // The single-page app answers every unmapped path with index.html and a 200. An
         // OAuth or MCP client would try to parse that as metadata, so anything under these

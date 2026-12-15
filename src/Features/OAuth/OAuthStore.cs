@@ -306,7 +306,7 @@ public class OAuthStore : IOAuthStore
             Forget(id);
     }
 
-    private void Forget(string grantId) => _cache.Remove(Api.ApiGate.GrantCacheKey(grantId));
+    private void Forget(string grantId) => _cache.Remove(QueryApi.QueryApiGate.GrantCacheKey(grantId));
 
     private static async Task<bool> RevokeGrant(DbConnection cn, DbTransaction tx, string grantId, string reason, CancellationToken cancellationToken)
     {

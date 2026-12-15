@@ -49,7 +49,7 @@ public class AccountDeletionTests
             var left = await Dapper.SqlMapper.ExecuteScalarAsync<long>(cn,
                 @"SELECT (SELECT COUNT(*) FROM oauth_grants WHERE id = @serviceId)
                        + (SELECT COUNT(*) FROM oauth_tokens WHERE grant_id = @serviceId)
-                       + (SELECT COUNT(*) FROM api_grant_usage WHERE app_id = @appId)",
+                       + (SELECT COUNT(*) FROM query_api_usage WHERE app_id = @appId)",
                 new { serviceId, appId = leaverApp.Id });
             left.Should().Be(0);
         }

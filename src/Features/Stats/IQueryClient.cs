@@ -15,5 +15,5 @@ public interface IQueryClient
     /// user-derived can reach a query as a raw, unescaped value, and Tinybird requests go
     /// out with the dedicated API token. Statistics are filled when the backend reports them.
     /// </summary>
-    Task<QueryResponse<T>> ApiQueryAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken);
+    Task<QueryResponse<T>> QueryApiAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken);
 }

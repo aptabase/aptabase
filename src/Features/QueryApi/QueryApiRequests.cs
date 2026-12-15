@@ -2,9 +2,9 @@ using System.Globalization;
 using Aptabase.Features.Stats;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
-public class ApiError
+public class QueryApiError
 {
     public int Status { get; init; }
     public string Code { get; init; } = "";
@@ -13,13 +13,13 @@ public class ApiError
     public string? RequiredScope { get; init; }
     public QuotaDecision? Quota { get; init; }
 
-    public static ApiError BadRequest(string message) => new() { Status = 400, Code = "invalid_request", Message = message };
+    public static QueryApiError BadRequest(string message) => new() { Status = 400, Code = "invalid_request", Message = message };
 
     // One answer for a missing app, a foreign app and an app that dropped out of the
     // grant, so app ids cannot be probed
-    public static ApiError Forbidden() => new() { Status = 403, Code = "forbidden", Message = "This token cannot access the requested app." };
+    public static QueryApiError Forbidden() => new() { Status = 403, Code = "forbidden", Message = "This token cannot access the requested app." };
 
-    public static ApiError InsufficientScope(string scope) => new()
+    public static QueryApiError InsufficientScope(string scope) => new()
     {
         Status = 403,
         Code = "insufficient_scope",
@@ -27,9 +27,9 @@ public class ApiError
         RequiredScope = scope,
     };
 
-    public static ApiError Busy(string message) => new() { Status = 429, Code = "busy", Message = message, RetryAfterSeconds = 1 };
+    public static QueryApiError Busy(string message) => new() { Status = 429, Code = "busy", Message = message, RetryAfterSeconds = 1 };
 
-    public static ApiError SlowedDown(int retryAfterSeconds) => new()
+    public static QueryApiError SlowedDown(int retryAfterSeconds) => new()
     {
         Status = 429,
         Code = "rate_limited",
@@ -39,7 +39,7 @@ public class ApiError
 
     // The analytics backend failed, not the caller. Its own status is never passed on: a 401
     // or 403 from there would read as a problem with the caller's token.
-    public static ApiError Unavailable() => new()
+    public static QueryApiError Unavailable() => new()
     {
         Status = 503,
         Code = "unavailable",
@@ -47,16 +47,16 @@ public class ApiError
         RetryAfterSeconds = 5,
     };
 
-    public static ApiError NotFound(string message) => new() { Status = 404, Code = "not_found", Message = message };
+    public static QueryApiError NotFound(string message) => new() { Status = 404, Code = "not_found", Message = message };
 }
 
-public class ApiResult
+public class QueryApiResult
 {
     public object? Data { get; init; }
-    public ApiError? Error { get; init; }
+    public QueryApiError? Error { get; init; }
 
-    public static ApiResult Ok(object data) => new() { Data = data };
-    public static implicit operator ApiResult(ApiError error) => new() { Error = error };
+    public static QueryApiResult Ok(object data) => new() { Data = data };
+    public static implicit operator QueryApiResult(QueryApiError error) => new() { Error = error };
 }
 
 /// <summary>
@@ -90,7 +90,7 @@ public class SessionsRequest : StatsRequest
     [FromQuery(Name = "cursor")] public string? Cursor { get; set; }
 }
 
-public record ApiWindow(DateTime? From, DateTime? To, GranularityEnum Granularity)
+public record QueryApiWindow(DateTime? From, DateTime? To, GranularityEnum Granularity)
 {
     public const string DateFormat = "yyyy-MM-dd HH:mm:ss";
 
@@ -112,7 +112,7 @@ public record ApiWindow(DateTime? From, DateTime? To, GranularityEnum Granularit
     };
 }
 
-public static class ApiValidation
+public static class QueryApiValidation
 {
     public const int MaxHourlyWindowDays = 7;
     public const int MaxFilterLength = 200;
@@ -146,7 +146,7 @@ public static class ApiValidation
     /// Filters are passed on as plain strings. Commas are refused because the pipes would
     /// read them as a list, and there is no array parameter in the public shape yet.
     /// </summary>
-    public static ApiError? ValidateFilters(StatsRequest request)
+    public static QueryApiError? ValidateFilters(StatsRequest request)
     {
         foreach (var (name, value) in new[]
         {
@@ -155,8 +155,8 @@ public static class ApiValidation
         })
         {
             if (value is null) continue;
-            if (value.Length > MaxFilterLength) return ApiError.BadRequest($"{name} is too long.");
-            if (value.Contains(',')) return ApiError.BadRequest($"{name} must be a single value, commas are not supported.");
+            if (value.Length > MaxFilterLength) return QueryApiError.BadRequest($"{name} is too long.");
+            if (value.Contains(',')) return QueryApiError.BadRequest($"{name} must be a single value, commas are not supported.");
         }
 
         return null;
@@ -167,7 +167,7 @@ public static class ApiValidation
     /// caps that keep a query cheap: hourly buckets only for short windows, and the
     /// longest window the app owner's plan allows.
     /// </summary>
-    public static (ApiWindow? Window, ApiError? Error) ResolveWindow(StatsRequest request, DateTime utcNow, int? maxWindowDays)
+    public static (QueryApiWindow? Window, QueryApiError? Error) ResolveWindow(StatsRequest request, DateTime utcNow, int? maxWindowDays)
     {
         DateTime? from, to;
         GranularityEnum granularity;
@@ -176,13 +176,13 @@ public static class ApiValidation
         if (hasRange)
         {
             if (!string.IsNullOrEmpty(request.Period))
-                return (null, ApiError.BadRequest("Use either period or from and to, not both."));
+                return (null, QueryApiError.BadRequest("Use either period or from and to, not both."));
 
             if (!TryParseDate(request.From, out var parsedFrom) || !TryParseDate(request.To, out var parsedTo))
-                return (null, ApiError.BadRequest("from and to must both be ISO 8601 date-times."));
+                return (null, QueryApiError.BadRequest("from and to must both be ISO 8601 date-times."));
 
             if (parsedTo <= parsedFrom)
-                return (null, ApiError.BadRequest("to must be later than from."));
+                return (null, QueryApiError.BadRequest("to must be later than from."));
 
             from = parsedFrom;
             to = parsedTo;
@@ -193,7 +193,7 @@ public static class ApiValidation
         {
             var period = string.IsNullOrEmpty(request.Period) ? "24h" : request.Period;
             if (!Periods.Contains(period))
-                return (null, ApiError.BadRequest($"period must be one of: {string.Join(", ", Periods)}."));
+                return (null, QueryApiError.BadRequest($"period must be one of: {string.Join(", ", Periods)}."));
 
             (from, to, granularity) = ResolvePeriod(period, utcNow);
         }
@@ -201,20 +201,20 @@ public static class ApiValidation
         if (!string.IsNullOrEmpty(request.Granularity))
         {
             if (!Enum.TryParse(request.Granularity, ignoreCase: true, out granularity) || !Enum.IsDefined(granularity))
-                return (null, ApiError.BadRequest("granularity must be hour, day or month."));
+                return (null, QueryApiError.BadRequest("granularity must be hour, day or month."));
         }
 
         var days = from.HasValue && to.HasValue ? (to.Value - from.Value).TotalDays : double.PositiveInfinity;
 
         // The hourly branch of every pipe scans raw events
         if (granularity == GranularityEnum.Hour && days > MaxHourlyWindowDays)
-            return (null, ApiError.BadRequest($"Hourly granularity is available for windows of up to {MaxHourlyWindowDays} days."));
+            return (null, QueryApiError.BadRequest($"Hourly granularity is available for windows of up to {MaxHourlyWindowDays} days."));
 
         // A day of slack, so that a calendar month fits a 30-day cap
         if (maxWindowDays.HasValue && days > maxWindowDays.Value + 1)
-            return (null, ApiError.BadRequest($"The plan of this app's owner allows queries over at most {maxWindowDays} days at a time."));
+            return (null, QueryApiError.BadRequest($"The plan of this app's owner allows queries over at most {maxWindowDays} days at a time."));
 
-        return (new ApiWindow(from, to, granularity), null);
+        return (new QueryApiWindow(from, to, granularity), null);
     }
 
     private static bool TryParseDate(string? value, out DateTime result)

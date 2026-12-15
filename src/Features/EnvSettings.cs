@@ -125,12 +125,12 @@ public class EnvSettings
 
     // Tinybird read token used for query API traffic, so it can be revoked without
     // touching the dashboard. Falls back to TINYBIRD_TOKEN.
-    // Variable Name: TINYBIRD_API_TOKEN
-    public string TinybirdApiToken { get; private set; } = "";
+    // Variable Name: TINYBIRD_QUERY_API_TOKEN
+    public string TinybirdQueryApiToken { get; private set; } = "";
 
     // Maximum number of in-flight analytics queries from query API traffic, per instance.
-    // Variable Name: API_MAX_CONCURRENT_QUERIES (default: 4)
-    public int ApiMaxConcurrentQueries { get; private set; } = 4;
+    // Variable Name: QUERY_API_MAX_CONCURRENT_QUERIES (default: 4)
+    public int QueryApiMaxConcurrentQueries { get; private set; } = 4;
 
     // scheme://host[:port] of BASE_URL. The OAuth issuer and the canonical resource identifier.
     public string Origin { get; private set; } = "";
@@ -145,7 +145,7 @@ public class EnvSettings
         var baseUrl = NormalizeBaseUrl(MustGet("BASE_URL"));
         var authSecret = Encoding.ASCII.GetBytes(ValidateAuthSecret(MustGet("AUTH_SECRET"), isDevelopment));
         var tinybirdToken = Get("TINYBIRD_TOKEN");
-        var maxConcurrentQueries = GetInt("API_MAX_CONCURRENT_QUERIES");
+        var maxConcurrentQueries = GetInt("QUERY_API_MAX_CONCURRENT_QUERIES");
 
         return new EnvSettings
         {
@@ -156,8 +156,8 @@ public class EnvSettings
             QueryApiEnabled = GetBool("QUERY_API_ENABLED"),
             OAuthSigningKey = ResolveOAuthSigningKey(Get("OAUTH_SIGNING_SECRET"), authSecret),
             OAuthConsentKey = DeriveKey(authSecret, "aptabase-oauth-consent-v1"),
-            TinybirdApiToken = Get("TINYBIRD_API_TOKEN") is { Length: > 0 } apiToken ? apiToken : tinybirdToken,
-            ApiMaxConcurrentQueries = maxConcurrentQueries > 0 ? maxConcurrentQueries : 4,
+            TinybirdQueryApiToken = Get("TINYBIRD_QUERY_API_TOKEN") is { Length: > 0 } apiToken ? apiToken : tinybirdToken,
+            QueryApiMaxConcurrentQueries = maxConcurrentQueries > 0 ? maxConcurrentQueries : 4,
             ConnectionString = GetOrNull("ConnectionStrings__postgresdb") ?? MustGet("DATABASE_URL"),
             ClickHouseConnectionString = GetOrNull("ConnectionStrings__clickhousedb") ?? Get("CLICKHOUSE_URL"),
             TinybirdBaseUrl = Get("TINYBIRD_BASE_URL"),

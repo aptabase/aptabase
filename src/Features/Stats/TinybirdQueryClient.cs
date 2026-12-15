@@ -27,14 +27,14 @@ public class TinybirdStatistics
 public class TinybirdQueryClient : IQueryClient
 {
     private readonly HttpClient _httpClient;
-    private readonly HttpClient _apiHttpClient;
+    private readonly HttpClient _queryApiHttpClient;
     private readonly ILogger _logger;
     private readonly JsonSerializerOptions _options;
 
     public TinybirdQueryClient(IHttpClientFactory factory, ILogger<TinybirdQueryClient> logger)
     {
         _httpClient = factory.CreateClient("Tinybird");
-        _apiHttpClient = factory.CreateClient("TinybirdApi");
+        _queryApiHttpClient = factory.CreateClient("TinybirdQueryApi");
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         
         _options = new JsonSerializerOptions();
@@ -57,7 +57,7 @@ public class TinybirdQueryClient : IQueryClient
         return result.Data;
     }
 
-    public async Task<QueryResponse<T>> ApiQueryAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken)
+    public async Task<QueryResponse<T>> QueryApiAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken)
     {
         var query = new QueryBuilder();
         foreach (var (key, value) in args)
@@ -66,7 +66,7 @@ public class TinybirdQueryClient : IQueryClient
                 query.Add(key, value);
         }
 
-        var response = await _apiHttpClient.GetAsync($"/v0/pipes/{name}.json{query.ToQueryString()}", cancellationToken);
+        var response = await _queryApiHttpClient.GetAsync($"/v0/pipes/{name}.json{query.ToQueryString()}", cancellationToken);
         await response.EnsureSuccessWithLog(_logger);
         var result = await response.Content.ReadFromJsonAsync<QueryResult<T>>(_options, cancellationToken) ?? new QueryResult<T>();
         var stats = result.Statistics is null ? null : new QueryStatistics(result.Statistics.Elapsed, result.Statistics.RowsRead, result.Statistics.BytesRead);

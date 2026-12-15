@@ -175,7 +175,7 @@ public class QueryApiTests
         await Task.Delay(1100);
 
         // Also when the gate loads the grant again, with the denials on it
-        _fixture.GetService<IMemoryCache>().Remove(Aptabase.Features.Api.ApiGate.GrantCacheKey(clientId));
+        _fixture.GetService<IMemoryCache>().Remove(Aptabase.Features.QueryApi.QueryApiGate.GrantCacheKey(clientId));
         HttpResponseMessage last = first;
         for (var i = 0; i < 25; i++)
             last = await _oauth.Get($"/api/v1/apps/{app.Id}/metrics", tokens.AccessToken);
@@ -220,7 +220,7 @@ public class QueryApiTests
         }
 
         using var cn = _fixture.GetService<IDbContext>().Connection;
-        (await cn.ExecuteScalarAsync<long>("SELECT SUM(requests) FROM api_grant_usage WHERE app_id = @appId", new { appId = app.Id })).Should().Be(0);
+        (await cn.ExecuteScalarAsync<long>("SELECT SUM(requests) FROM query_api_usage WHERE app_id = @appId", new { appId = app.Id })).Should().Be(0);
     }
 
     private class FailingQueryClient : IQueryClient
@@ -230,7 +230,7 @@ public class QueryApiTests
         public Task<IEnumerable<T>> NamedQueryAsync<T>(string name, object args, CancellationToken cancellationToken) => Task.FromException<IEnumerable<T>>(Failure);
         public Task<T> NamedQuerySingleAsync<T>(string name, object args, CancellationToken cancellationToken) where T : new() => Task.FromException<T>(Failure);
         public Task<Stream> StreamResponseAsync(string query, CancellationToken cancellationToken) => Task.FromException<Stream>(Failure);
-        public Task<QueryResponse<T>> ApiQueryAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken) => Task.FromException<QueryResponse<T>>(Failure);
+        public Task<QueryResponse<T>> QueryApiAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken) => Task.FromException<QueryResponse<T>>(Failure);
     }
 
     [Fact]
@@ -387,7 +387,7 @@ public class QueryApiTests
         // Put the owner one request short of the Free allowance of 1,000
         using (var cn = _fixture.GetService<IDbContext>().Connection)
             await cn.ExecuteAsync(
-                "UPDATE api_grant_usage SET requests = 999 - (SELECT COALESCE(SUM(requests), 0) FROM api_grant_usage WHERE owner_id = @ownerId AND grant_id <> @clientId) WHERE grant_id = @clientId",
+                "UPDATE query_api_usage SET requests = 999 - (SELECT COALESCE(SUM(requests), 0) FROM query_api_usage WHERE owner_id = @ownerId AND grant_id <> @clientId) WHERE grant_id = @clientId",
                 new { ownerId, clientId });
 
         (await _oauth.Get($"/api/v1/apps/{app.Id}/metrics?period=14d", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -405,11 +405,11 @@ public class QueryApiTests
 
         using (var cn = _fixture.GetService<IDbContext>().Connection)
         {
-            var total = await cn.ExecuteScalarAsync<long>("SELECT SUM(requests) FROM api_grant_usage WHERE owner_id = @ownerId", new { ownerId });
-            var rejected = await cn.ExecuteScalarAsync<long>("SELECT SUM(rejected) FROM api_grant_usage WHERE owner_id = @ownerId", new { ownerId });
+            var total = await cn.ExecuteScalarAsync<long>("SELECT SUM(requests) FROM query_api_usage WHERE owner_id = @ownerId", new { ownerId });
+            var rejected = await cn.ExecuteScalarAsync<long>("SELECT SUM(rejected) FROM query_api_usage WHERE owner_id = @ownerId", new { ownerId });
             total.Should().Be(1_000);
             rejected.Should().Be(1);
-            await cn.ExecuteAsync("UPDATE api_grant_usage SET requests = 0 WHERE owner_id = @ownerId", new { ownerId });
+            await cn.ExecuteAsync("UPDATE query_api_usage SET requests = 0 WHERE owner_id = @ownerId", new { ownerId });
         }
     }
 

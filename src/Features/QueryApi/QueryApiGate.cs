@@ -5,27 +5,27 @@ using Aptabase.Features.OAuth;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.IdentityModel.JsonWebTokens;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
 /// <summary>
 /// Who a bearer request is: always a grant. The grant row is the source of truth, the
 /// claims in the token are only a pointer to it.
 /// </summary>
-public record ApiPrincipal(OAuthGrant Grant)
+public record QueryApiPrincipal(OAuthGrant Grant)
 {
     public string GrantId => Grant.Id;
     public string SubjectId => Grant.SubjectId;
     public bool HasScope(string scope) => Grant.HasScope(scope);
 }
 
-public static class ApiPrincipalExtensions
+public static class QueryApiPrincipalExtensions
 {
-    private const string ItemKey = "Aptabase.ApiPrincipal";
+    private const string ItemKey = "Aptabase.QueryApiPrincipal";
 
-    public static void SetApiPrincipal(this HttpContext context, ApiPrincipal principal) => context.Items[ItemKey] = principal;
+    public static void SetApiPrincipal(this HttpContext context, QueryApiPrincipal principal) => context.Items[ItemKey] = principal;
 
-    public static ApiPrincipal GetApiPrincipal(this HttpContext context)
-        => context.Items[ItemKey] as ApiPrincipal ?? throw new InvalidOperationException("The request did not pass the query API gate.");
+    public static QueryApiPrincipal GetApiPrincipal(this HttpContext context)
+        => context.Items[ItemKey] as QueryApiPrincipal ?? throw new InvalidOperationException("The request did not pass the query API gate.");
 }
 
 /// <summary>
@@ -33,7 +33,7 @@ public static class ApiPrincipalExtensions
 /// is to stop a runaway loop, not to meter. The monthly allowance, which is metered,
 /// lives in Postgres.
 /// </summary>
-public class ApiLimits
+public class QueryApiLimits
 {
     public const int RequestsPerMinute = 120;
     public const int ConcurrentQueriesPerGrant = 4;
@@ -118,7 +118,7 @@ public class ApiLimits
 /// points to, and applies the per-grant limits, in that order: nothing here keys on a
 /// claim that has not been verified. No cookie is ever read on these routes.
 /// </summary>
-public class ApiGate
+public class QueryApiGate
 {
     public const string OpenApiPath = "/api/v1/openapi.json";
 
@@ -127,10 +127,10 @@ public class ApiGate
     private readonly IOAuthTokenService _tokens;
     private readonly IOAuthStore _store;
     private readonly IMemoryCache _cache;
-    private readonly ApiLimits _limits;
+    private readonly QueryApiLimits _limits;
     private readonly JsonWebTokenHandler _handler = new() { MapInboundClaims = false };
 
-    public ApiGate(RequestDelegate next, EnvSettings env, IOAuthTokenService tokens, IOAuthStore store, IMemoryCache cache, ApiLimits limits)
+    public QueryApiGate(RequestDelegate next, EnvSettings env, IOAuthTokenService tokens, IOAuthStore store, IMemoryCache cache, QueryApiLimits limits)
     {
         _next = next;
         _env = env;
@@ -145,7 +145,7 @@ public class ApiGate
     public static bool Covers(PathString path)
         => path.StartsWithSegments("/api/v1") || path.Equals("/mcp", StringComparison.OrdinalIgnoreCase) || path.Equals("/mcp/", StringComparison.OrdinalIgnoreCase);
 
-    public static string GrantCacheKey(string grantId) => $"api-grant:{grantId}";
+    public static string GrantCacheKey(string grantId) => $"query-api-grant:{grantId}";
 
     public async Task Invoke(HttpContext context)
     {
@@ -185,7 +185,7 @@ public class ApiGate
 
         if (!withinLimit)
         {
-            await TooManyRequests(context, retryAfter, $"Rate limit of {ApiLimits.RequestsPerMinute} requests per minute exceeded.");
+            await TooManyRequests(context, retryAfter, $"Rate limit of {QueryApiLimits.RequestsPerMinute} requests per minute exceeded.");
             return;
         }
 
@@ -201,7 +201,7 @@ public class ApiGate
             return;
         }
 
-        context.SetApiPrincipal(new ApiPrincipal(grant));
+        context.SetApiPrincipal(new QueryApiPrincipal(grant));
         await _next(context);
     }
 
@@ -289,8 +289,8 @@ public class ApiGate
             // Picks up a slow-down that another instance started. Only on a fresh load and
             // only when none is running here: the cached count outlives its window, and
             // applying it on every request would keep pushing the end of the slow-down back.
-            // ApiQueryService is what turns requests away while it lasts.
-            if (grant.SubjectDenied >= ApiLimits.DeniedSlowDownThreshold && !_limits.IsSlowed(grant.DenialSubject, out _))
+            // QueryApiService is what turns requests away while it lasts.
+            if (grant.SubjectDenied >= QueryApiLimits.DeniedSlowDownThreshold && !_limits.IsSlowed(grant.DenialSubject, out _))
                 _limits.SlowDown(grant.DenialSubject);
         }
 

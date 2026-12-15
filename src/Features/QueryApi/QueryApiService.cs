@@ -6,18 +6,18 @@ using Aptabase.Features.OAuth;
 using Aptabase.Features.Stats;
 using Microsoft.Extensions.Caching.Memory;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
-public interface IApiQueryService
+public interface IQueryApiService
 {
-    Task<ApiResult> ListApps(ApiPrincipal principal, CancellationToken cancellationToken);
-    Task<ApiResult> GetMetrics(ApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken);
-    Task<ApiResult> GetTimeseries(ApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken);
-    Task<ApiResult> GetBreakdown(ApiPrincipal principal, string appId, BreakdownRequest request, CancellationToken cancellationToken);
-    Task<ApiResult> GetEventProps(ApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken);
-    Task<ApiResult> ListSessions(ApiPrincipal principal, string appId, SessionsRequest request, CancellationToken cancellationToken);
-    Task<ApiResult> GetSession(ApiPrincipal principal, string appId, string sessionId, string? buildMode, CancellationToken cancellationToken);
-    Task<ApiResult> GetUsage(ApiPrincipal principal, string appId, CancellationToken cancellationToken);
+    Task<QueryApiResult> ListApps(QueryApiPrincipal principal, CancellationToken cancellationToken);
+    Task<QueryApiResult> GetMetrics(QueryApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken);
+    Task<QueryApiResult> GetTimeseries(QueryApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken);
+    Task<QueryApiResult> GetBreakdown(QueryApiPrincipal principal, string appId, BreakdownRequest request, CancellationToken cancellationToken);
+    Task<QueryApiResult> GetEventProps(QueryApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken);
+    Task<QueryApiResult> ListSessions(QueryApiPrincipal principal, string appId, SessionsRequest request, CancellationToken cancellationToken);
+    Task<QueryApiResult> GetSession(QueryApiPrincipal principal, string appId, string sessionId, string? buildMode, CancellationToken cancellationToken);
+    Task<QueryApiResult> GetUsage(QueryApiPrincipal principal, string appId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -26,7 +26,7 @@ public interface IApiQueryService
 /// puts every request through the same sequence: scope, app access, validation, cache,
 /// concurrency, quota, query. There is no way to send SQL through it.
 /// </summary>
-public class ApiQueryService : IApiQueryService
+public class QueryApiService : IQueryApiService
 {
     // Everything bearer traffic may query. The billing pipes are absent on purpose:
     // billing_usage_per_app__v1 takes only a period and returns every app of every customer.
@@ -47,25 +47,25 @@ public class ApiQueryService : IApiQueryService
     private const int SessionsPageSize = 10;
 
     private readonly IQueryClient _queryClient;
-    private readonly IApiAccess _access;
-    private readonly IApiTiers _tiers;
-    private readonly IApiMetering _metering;
+    private readonly IQueryApiAccess _access;
+    private readonly IQueryApiTiers _tiers;
+    private readonly IQueryApiMetering _metering;
     private readonly IOAuthStore _store;
-    private readonly ApiLimits _limits;
+    private readonly QueryApiLimits _limits;
     private readonly IMemoryCache _cache;
     private readonly SemaphoreSlim _globalQueries;
     private readonly ILogger _logger;
 
-    public ApiQueryService(
+    public QueryApiService(
         IQueryClient queryClient,
-        IApiAccess access,
-        IApiTiers tiers,
-        IApiMetering metering,
+        IQueryApiAccess access,
+        IQueryApiTiers tiers,
+        IQueryApiMetering metering,
         IOAuthStore store,
-        ApiLimits limits,
+        QueryApiLimits limits,
         IMemoryCache cache,
         EnvSettings env,
-        ILogger<ApiQueryService> logger)
+        ILogger<QueryApiService> logger)
     {
         _queryClient = queryClient ?? throw new ArgumentNullException(nameof(queryClient));
         _access = access ?? throw new ArgumentNullException(nameof(access));
@@ -75,27 +75,27 @@ public class ApiQueryService : IApiQueryService
         _limits = limits ?? throw new ArgumentNullException(nameof(limits));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _globalQueries = new SemaphoreSlim(env.ApiMaxConcurrentQueries, env.ApiMaxConcurrentQueries);
+        _globalQueries = new SemaphoreSlim(env.QueryApiMaxConcurrentQueries, env.QueryApiMaxConcurrentQueries);
     }
 
     // Starts from what the subject can read right now and narrows by the grant. The other
     // direction, trusting the stored list, would keep naming apps whose share was removed.
-    public async Task<ApiResult> ListApps(ApiPrincipal principal, CancellationToken cancellationToken)
+    public async Task<QueryApiResult> ListApps(QueryApiPrincipal principal, CancellationToken cancellationToken)
     {
         if (!principal.HasScope(OAuthScopes.StatsRead))
-            return ApiError.InsufficientScope(OAuthScopes.StatsRead);
+            return QueryApiError.InsufficientScope(OAuthScopes.StatsRead);
 
         if (_limits.IsSlowed(principal.Grant.DenialSubject, out var slowedFor))
-            return ApiError.SlowedDown(slowedFor);
+            return QueryApiError.SlowedDown(slowedFor);
 
         var apps = await _access.ListReadableApps(principal.SubjectId, cancellationToken);
-        return ApiResult.Ok(new
+        return QueryApiResult.Ok(new
         {
             Data = apps.Where(a => principal.Grant.CoversApp(a.Id)).Select(a => new { a.Id, a.Name, a.HasOwnership }).ToArray(),
         });
     }
 
-    public Task<ApiResult> GetMetrics(ApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken)
+    public Task<QueryApiResult> GetMetrics(QueryApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken)
         => Run(principal, appId, request.BuildMode, OAuthScopes.StatsRead, "metrics", tier =>
         {
             var (window, error) = ResolveStats(request, tier);
@@ -113,7 +113,7 @@ public class ApiQueryService : IApiQueryService
             });
         }, cancellationToken);
 
-    public Task<ApiResult> GetTimeseries(ApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken)
+    public Task<QueryApiResult> GetTimeseries(QueryApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken)
         => Run(principal, appId, request.BuildMode, OAuthScopes.StatsRead, "timeseries", tier =>
         {
             var (window, error) = ResolveStats(request, tier);
@@ -130,26 +130,26 @@ public class ApiQueryService : IApiQueryService
             });
         }, cancellationToken);
 
-    public Task<ApiResult> GetBreakdown(ApiPrincipal principal, string appId, BreakdownRequest request, CancellationToken cancellationToken)
+    public Task<QueryApiResult> GetBreakdown(QueryApiPrincipal principal, string appId, BreakdownRequest request, CancellationToken cancellationToken)
         => Run(principal, appId, request.BuildMode, OAuthScopes.StatsRead, "breakdown", tier =>
         {
-            if (string.IsNullOrEmpty(request.Dimension) || !ApiValidation.Dimensions.TryGetValue(request.Dimension, out var column))
-                return new Plan(ApiError.BadRequest($"dimension must be one of: {string.Join(", ", ApiValidation.Dimensions.Keys)}."));
+            if (string.IsNullOrEmpty(request.Dimension) || !QueryApiValidation.Dimensions.TryGetValue(request.Dimension, out var column))
+                return new Plan(QueryApiError.BadRequest($"dimension must be one of: {string.Join(", ", QueryApiValidation.Dimensions.Keys)}."));
 
             var metric = string.IsNullOrEmpty(request.Metric) ? (request.Dimension == "event" ? "events" : "sessions") : request.Metric;
             if (metric is not ("sessions" or "events"))
-                return new Plan(ApiError.BadRequest("metric must be sessions or events."));
+                return new Plan(QueryApiError.BadRequest("metric must be sessions or events."));
 
             var limit = request.Limit ?? 10;
             if (limit is < 1 or > 100)
-                return new Plan(ApiError.BadRequest("limit must be between 1 and 100."));
+                return new Plan(QueryApiError.BadRequest("limit must be between 1 and 100."));
 
             var (window, error) = ResolveStats(request, tier);
             if (window is null) return new Plan(error!);
 
             // The daily view has no build number column
             if (column == "app_build_number" && window.Granularity != GranularityEnum.Hour)
-                return new Plan(ApiError.BadRequest($"The app_build_number dimension needs hourly granularity, which is available for windows of up to {ApiValidation.MaxHourlyWindowDays} days."));
+                return new Plan(QueryApiError.BadRequest($"The app_build_number dimension needs hourly granularity, which is available for windows of up to {QueryApiValidation.MaxHourlyWindowDays} days."));
 
             var args = StatsArgs(request, window);
             args["name_column"] = column;
@@ -171,11 +171,11 @@ public class ApiQueryService : IApiQueryService
             });
         }, cancellationToken);
 
-    public Task<ApiResult> GetEventProps(ApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken)
+    public Task<QueryApiResult> GetEventProps(QueryApiPrincipal principal, string appId, StatsRequest request, CancellationToken cancellationToken)
         => Run(principal, appId, request.BuildMode, OAuthScopes.StatsRead, "event-props", tier =>
         {
             if (string.IsNullOrEmpty(request.EventName))
-                return new Plan(ApiError.BadRequest("event_name is required."));
+                return new Plan(QueryApiError.BadRequest("event_name is required."));
 
             var (window, error) = ResolveStats(request, tier);
             if (window is null) return new Plan(error!);
@@ -194,7 +194,7 @@ public class ApiQueryService : IApiQueryService
     // Live sessions, or a page of past sessions inside a bounded window, newest first.
     // The backing pipe is keyset-paged, so the window's end, or the cursor, is where a
     // page starts, and the window's start is where the listing stops.
-    public Task<ApiResult> ListSessions(ApiPrincipal principal, string appId, SessionsRequest request, CancellationToken cancellationToken)
+    public Task<QueryApiResult> ListSessions(QueryApiPrincipal principal, string appId, SessionsRequest request, CancellationToken cancellationToken)
         => Run(principal, appId, request.BuildMode, OAuthScopes.SessionsRead, "sessions", tier =>
         {
             if (request.Live)
@@ -207,22 +207,22 @@ public class ApiQueryService : IApiQueryService
             }
 
             if (string.IsNullOrEmpty(request.Period) && string.IsNullOrEmpty(request.From) && string.IsNullOrEmpty(request.To))
-                return new Plan(ApiError.BadRequest("Sessions need a bounded window: pass period, or from and to, or live=true."));
+                return new Plan(QueryApiError.BadRequest("Sessions need a bounded window: pass period, or from and to, or live=true."));
 
             if (!string.IsNullOrEmpty(request.DeviceModel))
-                return new Plan(ApiError.BadRequest("device_model is not available as a session filter."));
+                return new Plan(QueryApiError.BadRequest("device_model is not available as a session filter."));
 
             var (window, error) = ResolveStats(request, tier, ignoreGranularity: true);
             if (window is null) return new Plan(error!);
             if (window.From is null || window.To is null)
-                return new Plan(ApiError.BadRequest("Sessions need a bounded window, period=all is not available here."));
+                return new Plan(QueryApiError.BadRequest("Sessions need a bounded window, period=all is not available here."));
 
             var before = window.ToArg!;
             var beforeId = "";
             if (!string.IsNullOrEmpty(request.Cursor))
             {
                 if (!TryParseCursor(request.Cursor, out before, out beforeId))
-                    return new Plan(ApiError.BadRequest("cursor is not valid."));
+                    return new Plan(QueryApiError.BadRequest("cursor is not valid."));
             }
 
             var args = new Dictionary<string, string?>
@@ -248,16 +248,16 @@ public class ApiQueryService : IApiQueryService
                 {
                     Window = window.DescribeRange(),
                     Data = inWindow.Select(DescribeSession).ToArray(),
-                    NextCursor = hasMore ? $"{last!.StartedAt.ToString(ApiWindow.DateFormat, CultureInfo.InvariantCulture)}|{last.Id}" : null,
+                    NextCursor = hasMore ? $"{last!.StartedAt.ToString(QueryApiWindow.DateFormat, CultureInfo.InvariantCulture)}|{last.Id}" : null,
                 };
             });
         }, cancellationToken);
 
-    public Task<ApiResult> GetSession(ApiPrincipal principal, string appId, string sessionId, string? buildMode, CancellationToken cancellationToken)
+    public Task<QueryApiResult> GetSession(QueryApiPrincipal principal, string appId, string sessionId, string? buildMode, CancellationToken cancellationToken)
         => Run(principal, appId, buildMode, OAuthScopes.SessionsRead, "session", tier =>
         {
             if (string.IsNullOrEmpty(sessionId) || sessionId.Length > 100)
-                return new Plan(ApiError.BadRequest("session_id is not valid."));
+                return new Plan(QueryApiError.BadRequest("session_id is not valid."));
 
             return new Plan(new Dictionary<string, string?> { ["session_id"] = sessionId }, async (args, ct) =>
             {
@@ -295,7 +295,7 @@ public class ApiQueryService : IApiQueryService
     // Event volume for this one app through monthly_usage__v1, which requires app_id, plus
     // the app's API usage and what is left of the owner's allowance. Never the billing
     // pipes, and never the owner's total event usage or plan.
-    public async Task<ApiResult> GetUsage(ApiPrincipal principal, string appId, CancellationToken cancellationToken)
+    public async Task<QueryApiResult> GetUsage(QueryApiPrincipal principal, string appId, CancellationToken cancellationToken)
     {
         ReadableApp? app = null;
         var result = await Run(principal, appId, "release", OAuthScopes.StatsRead, "usage", _ =>
@@ -322,7 +322,7 @@ public class ApiQueryService : IApiQueryService
         var quota = await _metering.PeekAsync(app.OwnerId, tier.MonthlyRequests, cancellationToken);
         var appRows = await _metering.GetAppUsage(appId, app.OwnerId, cancellationToken);
 
-        return ApiResult.Ok(new
+        return QueryApiResult.Ok(new
         {
             Data = new
             {
@@ -340,11 +340,11 @@ public class ApiQueryService : IApiQueryService
 
     private record Plan
     {
-        public ApiError? Error { get; }
+        public QueryApiError? Error { get; }
         public Dictionary<string, string?> Args { get; } = new();
         public Func<IReadOnlyDictionary<string, string?>, CancellationToken, Task<object>>? Execute { get; }
 
-        public Plan(ApiError error) => Error = error;
+        public Plan(QueryApiError error) => Error = error;
 
         public Plan(Dictionary<string, string?> args, Func<IReadOnlyDictionary<string, string?>, CancellationToken, Task<object>> execute)
         {
@@ -353,18 +353,18 @@ public class ApiQueryService : IApiQueryService
         }
     }
 
-    private async Task<ApiResult> Run(
-        ApiPrincipal principal,
+    private async Task<QueryApiResult> Run(
+        QueryApiPrincipal principal,
         string appId,
         string? buildMode,
         string scope,
         string endpoint,
-        Func<ApiTier, Plan> plan,
+        Func<QueryApiTier, Plan> plan,
         CancellationToken cancellationToken,
         Action<ReadableApp>? onAuthorized = null)
     {
         if (!principal.HasScope(scope))
-            return ApiError.InsufficientScope(scope);
+            return QueryApiError.InsufficientScope(scope);
 
         // 1. The app must be covered by the grant and readable by its subject right now.
         // A slowed subject is turned away either way, but only after the check: requests for
@@ -373,14 +373,14 @@ public class ApiQueryService : IApiQueryService
         var slowed = _limits.IsSlowed(principal.Grant.DenialSubject, out var slowedFor);
         var app = await AuthorizeApp(principal, appId, cancellationToken);
         if (slowed)
-            return ApiError.SlowedDown(slowedFor);
+            return QueryApiError.SlowedDown(slowedFor);
         if (app is null)
-            return ApiError.Forbidden();
+            return QueryApiError.Forbidden();
 
         onAuthorized?.Invoke(app);
 
-        if (!ApiValidation.TryParseBuildMode(buildMode, out var parsedBuildMode))
-            return ApiError.BadRequest("build_mode must be release or debug.");
+        if (!QueryApiValidation.TryParseBuildMode(buildMode, out var parsedBuildMode))
+            return QueryApiError.BadRequest("build_mode must be release or debug.");
 
         // 2. Validate and translate. Limits that vary by plan come from the app's owner
         var tier = await _tiers.ResolveAsync(app.OwnerId, cancellationToken);
@@ -399,17 +399,17 @@ public class ApiQueryService : IApiQueryService
         // checked against the allowance.
         var cacheKey = CacheKey(storedAppId, endpoint, planned.Args);
         if (_cache.TryGetValue<object>(cacheKey, out var cached) && cached is not null)
-            return ApiResult.Ok(cached);
+            return QueryApiResult.Ok(cached);
 
         // 4. Peak load is what moves our bill, so both caps come before the allowance:
         // a request turned away here has cost its owner nothing
         if (!_limits.TryEnterQuery(principal.GrantId))
-            return ApiError.Busy($"This token already has {ApiLimits.ConcurrentQueriesPerGrant} queries in flight.");
+            return QueryApiError.Busy($"This token already has {QueryApiLimits.ConcurrentQueriesPerGrant} queries in flight.");
 
         try
         {
             if (!await _globalQueries.WaitAsync(0, cancellationToken))
-                return ApiError.Busy("The query API is at capacity, retry shortly.");
+                return QueryApiError.Busy("The query API is at capacity, retry shortly.");
 
             try
             {
@@ -417,7 +417,7 @@ public class ApiQueryService : IApiQueryService
                 var quota = await _metering.CountAsync(principal.GrantId, app.Id, app.OwnerId, tier.MonthlyRequests, cancellationToken);
                 if (!quota.Allowed)
                 {
-                    return new ApiError
+                    return new QueryApiError
                     {
                         Status = 429,
                         Code = "quota_exceeded",
@@ -437,11 +437,11 @@ public class ApiQueryService : IApiQueryService
                 {
                     _logger.LogError(ex, "Query API endpoint {Endpoint} failed at the analytics backend for {AppId}", endpoint, storedAppId);
                     await Refund(principal.GrantId, app);
-                    return ApiError.Unavailable();
+                    return QueryApiError.Unavailable();
                 }
 
                 _cache.Set(cacheKey, data, CacheLifetime);
-                return ApiResult.Ok(data);
+                return QueryApiResult.Ok(data);
             }
             finally
             {
@@ -482,18 +482,18 @@ public class ApiQueryService : IApiQueryService
             .OrderBy(a => a.Key, StringComparer.Ordinal)
             .Select(a => $"{Uri.EscapeDataString(a.Key)}={Uri.EscapeDataString(a.Value!)}");
 
-        return $"api:{storedAppId}:{endpoint}:{string.Join('&', pairs)}";
+        return $"query-api:{storedAppId}:{endpoint}:{string.Join('&', pairs)}";
     }
 
-    private async Task<ReadableApp?> AuthorizeApp(ApiPrincipal principal, string appId, CancellationToken cancellationToken)
+    private async Task<ReadableApp?> AuthorizeApp(QueryApiPrincipal principal, string appId, CancellationToken cancellationToken)
     {
         ReadableApp? app = null;
 
         // The stored list is an upper bound, checked in memory first. It is never pruned
         // when a share goes away, which is why the live check below always follows.
-        if (ApiValidation.IsValidId(appId) && principal.Grant.CoversApp(appId))
+        if (QueryApiValidation.IsValidId(appId) && principal.Grant.CoversApp(appId))
         {
-            var cacheKey = ApiAccessCache.Key(_cache, principal.GrantId, appId);
+            var cacheKey = QueryApiAccessCache.Key(_cache, principal.GrantId, appId);
             if (_cache.TryGetValue<ReadableApp>(cacheKey, out var cached) && cached is not null)
                 return cached;
 
@@ -515,16 +515,16 @@ public class ApiQueryService : IApiQueryService
     // is never revoked by a machine: a CI job or a dashboard panel stuck on a stale app id
     // must not take a customer's integration down. For the same reason its denials are held
     // against that grant alone, not against its owner.
-    private async Task RecordDenied(ApiPrincipal principal, string appId, CancellationToken cancellationToken)
+    private async Task RecordDenied(QueryApiPrincipal principal, string appId, CancellationToken cancellationToken)
     {
         var total = await _store.RecordDenied(principal.GrantId, cancellationToken);
         _logger.LogWarning("Grant {GrantId} was denied access to app {AppId} ({Total} denials for {DenialSubject} in this window)",
             principal.GrantId, appId.Length <= 22 ? appId : "(invalid)", total, principal.Grant.DenialSubject);
 
-        if (total >= ApiLimits.DeniedSlowDownThreshold)
+        if (total >= QueryApiLimits.DeniedSlowDownThreshold)
             _limits.SlowDown(principal.Grant.DenialSubject);
 
-        if (total >= ApiLimits.DeniedRevokeThreshold && !principal.Grant.IsService)
+        if (total >= QueryApiLimits.DeniedRevokeThreshold && !principal.Grant.IsService)
             await _store.RevokeGrant(principal.GrantId, RevokedReason.AccessFailures, cancellationToken);
     }
 
@@ -533,7 +533,7 @@ public class ApiQueryService : IApiQueryService
         if (!AllowedPipes.Contains(pipe))
             throw new InvalidOperationException($"Pipe {pipe} is not available to the query API.");
 
-        var response = await _queryClient.ApiQueryAsync<T>(pipe, args, cancellationToken);
+        var response = await _queryClient.QueryApiAsync<T>(pipe, args, cancellationToken);
 
         if (response.Statistics is not null)
         {
@@ -544,19 +544,19 @@ public class ApiQueryService : IApiQueryService
         return response.Rows;
     }
 
-    private static (ApiWindow? Window, ApiError? Error) ResolveStats(StatsRequest request, ApiTier tier, bool ignoreGranularity = false)
+    private static (QueryApiWindow? Window, QueryApiError? Error) ResolveStats(StatsRequest request, QueryApiTier tier, bool ignoreGranularity = false)
     {
-        var filterError = ApiValidation.ValidateFilters(request);
+        var filterError = QueryApiValidation.ValidateFilters(request);
         if (filterError is not null)
             return (null, filterError);
 
         if (ignoreGranularity)
             request = new StatsRequest { Period = request.Period, From = request.From, To = request.To, Granularity = "month" };
 
-        return ApiValidation.ResolveWindow(request, DateTime.UtcNow, tier.MaxWindowDays);
+        return QueryApiValidation.ResolveWindow(request, DateTime.UtcNow, tier.MaxWindowDays);
     }
 
-    private static Dictionary<string, string?> StatsArgs(StatsRequest request, ApiWindow window) => new()
+    private static Dictionary<string, string?> StatsArgs(StatsRequest request, QueryApiWindow window) => new()
     {
         ["date_from"] = window.FromArg,
         ["date_to"] = window.ToArg,
@@ -592,7 +592,7 @@ public class ApiQueryService : IApiQueryService
         if (separator <= 0 || cursor.Length > 200)
             return false;
 
-        if (!DateTime.TryParseExact(cursor[..separator], ApiWindow.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
+        if (!DateTime.TryParseExact(cursor[..separator], QueryApiWindow.DateFormat, CultureInfo.InvariantCulture, DateTimeStyles.None, out _))
             return false;
 
         before = cursor[..separator];

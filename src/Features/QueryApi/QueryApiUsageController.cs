@@ -2,7 +2,7 @@ using Aptabase.Features.Authentication;
 using Aptabase.Features.OAuth;
 using Microsoft.AspNetCore.Mvc;
 
-namespace Aptabase.Features.Api;
+namespace Aptabase.Features.QueryApi;
 
 /// <summary>
 /// API usage as the dashboard shows it. Cookie-authenticated. Anyone who can read an app
@@ -11,13 +11,13 @@ namespace Aptabase.Features.Api;
 /// </summary>
 [ApiController, IsAuthenticated, RequiresQueryApi]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class ApiUsageController : Controller
+public class QueryApiUsageController : Controller
 {
-    private readonly IApiAccess _access;
-    private readonly IApiTiers _tiers;
-    private readonly IApiMetering _metering;
+    private readonly IQueryApiAccess _access;
+    private readonly IQueryApiTiers _tiers;
+    private readonly IQueryApiMetering _metering;
 
-    public ApiUsageController(IApiAccess access, IApiTiers tiers, IApiMetering metering)
+    public QueryApiUsageController(IQueryApiAccess access, IQueryApiTiers tiers, IQueryApiMetering metering)
     {
         _access = access ?? throw new ArgumentNullException(nameof(access));
         _tiers = tiers ?? throw new ArgumentNullException(nameof(tiers));

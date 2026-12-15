@@ -1,4 +1,4 @@
-using Aptabase.Features.Api;
+using Aptabase.Features.QueryApi;
 using Aptabase.Features.Apps;
 using Aptabase.Features.Authentication;
 using Aptabase.Features.Notification;
@@ -36,8 +36,8 @@ public class ConsentController : Controller
     private readonly EnvSettings _env;
     private readonly IOAuthStore _store;
     private readonly IClientResolver _clients;
-    private readonly IApiAccess _access;
-    private readonly IApiTiers _tiers;
+    private readonly IQueryApiAccess _access;
+    private readonly IQueryApiTiers _tiers;
     private readonly IAppQueries _apps;
     private readonly IAuthService _auth;
     private readonly IEmailClient _email;
@@ -47,8 +47,8 @@ public class ConsentController : Controller
         EnvSettings env,
         IOAuthStore store,
         IClientResolver clients,
-        IApiAccess access,
-        IApiTiers tiers,
+        IQueryApiAccess access,
+        IQueryApiTiers tiers,
         IAppQueries apps,
         IAuthService auth,
         IEmailClient email,
