@@ -7,7 +7,7 @@ export const allScopes = ["stats:read", "sessions:read"];
 const scopeInfo: Record<string, { label: string; helper: string }> = {
   "stats:read": {
     label: "Read aggregated statistics",
-    helper: "Metrics, charts and breakdowns, the list of your apps and their usage.",
+    helper: "Metrics, charts and breakdowns, including the values of event properties, the list of your apps and their usage.",
   },
   "sessions:read": {
     label: "Read individual sessions and events",
