@@ -158,6 +158,48 @@ public class QueryApiTests
         revoked.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Only_Allowed_Accounts_Can_Use_The_Query_Api()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+        var service = await _oauth.ClientCredentials(clientId, secret);
+        var connected = await _oauth.Connect(_fixture.UserA);
+        var allowed = await _oauth.Connect(_fixture.UserB);
+
+        var env = _fixture.GetService<Aptabase.Features.EnvSettings>();
+        var list = typeof(Aptabase.Features.EnvSettings).GetProperty(nameof(env.QueryApiAllowedEmails))!;
+        var everyone = env.QueryApiAllowedEmails;
+        list.SetValue(env, Aptabase.Features.EnvSettings.ParseEmailList(_fixture.UserB.Email.ToUpperInvariant()));
+        try
+        {
+            // Not listed: the dashboard sections are gone, nothing new can be granted...
+            foreach (var path in new[] { "/api/_oauth/grants", "/api/_oauth/consent", "/api/_billing/api-usage", $"/api/_apps/{app.Id}/api-usage", $"/api/_apps/{app.Id}/clients" })
+                (await _fixture.UserA.Http.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.NotFound, path);
+            (await _fixture.UserA.Http.PostAsJsonAsync($"/api/_apps/{app.Id}/clients", new { name = "CI job", scopes = new[] { "stats:read" } })).StatusCode.Should().Be(HttpStatusCode.NotFound);
+
+            // ...and what was granted before stops working, a freshly issued token included
+            var fresh = await _oauth.ClientCredentials(clientId, secret);
+            foreach (var token in new[] { service.AccessToken, connected.AccessToken, fresh.AccessToken })
+                foreach (var path in new[] { "/api/v1/apps", "/mcp" })
+                    (await _oauth.Get(path, token)).StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
+
+            // Listed, whatever the case of the address
+            (await _oauth.Get("/api/v1/apps", allowed.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await _fixture.UserB.Http.GetAsync("/api/_oauth/grants")).StatusCode.Should().Be(HttpStatusCode.OK);
+            await _oauth.Connect(_fixture.UserB);
+
+            // Signed out is still a 401, which is what sends the consent page to the sign-in
+            (await _fixture.CreateClient().GetAsync("/api/_oauth/consent")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+        finally
+        {
+            list.SetValue(env, everyone);
+        }
+
+        (await _oauth.Get("/api/v1/apps", service.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     // A client that was fixed, but polls on without waiting, has to get out of the slow-down
     [Fact]
     public async Task Requests_For_A_Readable_App_Do_Not_Prolong_A_Slow_Down()

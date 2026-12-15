@@ -10,10 +10,15 @@ namespace Aptabase.Features.OAuth;
 
 /// <summary>
 /// The kill switch. With QUERY_API_ENABLED off, every route of the query API answers 404
-/// as if it was never deployed.
+/// as if it was never deployed. With QUERY_API_ALLOWED_EMAILS set, so do the dashboard's
+/// routes for a signed-in account that is not listed, which hides the feature from it. The
+/// anonymous OAuth routes stay open: they grant nothing without a consent or a service
+/// client, and the bearer gate checks the account behind every token.
 /// </summary>
 public class RequiresQueryApiAttribute : ActionFilterAttribute
 {
+    public const string NotAvailableMessage = "API access is not available for this account yet.";
+
     // Ahead of every other filter, so a switched-off route is a 404 and not, say, the 401
     // of an authentication check that ran first
     public RequiresQueryApiAttribute()
@@ -26,6 +31,9 @@ public class RequiresQueryApiAttribute : ActionFilterAttribute
         var env = context.HttpContext.RequestServices.GetRequiredService<EnvSettings>();
         if (!env.QueryApiEnabled)
             context.Result = new NotFoundResult();
+        else if (context.HttpContext.IsAuthenticated() && !env.IsQueryApiEnabledFor(context.HttpContext.GetCurrentUserIdentity().Email)
+            && context.Controller is not OAuthController)
+            context.Result = new NotFoundObjectResult(new { error = "not_available", message = NotAvailableMessage });
     }
 }
 

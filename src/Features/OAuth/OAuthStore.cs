@@ -32,6 +32,9 @@ public class OAuthGrant
     // current window.
     public int SubjectDenied { get; set; }
 
+    // Only filled by TouchGrant: the current e-mail of the account behind the grant
+    public string SubjectEmail { get; set; } = "";
+
     // Who a run of app-access denials is held against. A user's connections share one
     // budget, so a new consent does not reset it. A service client answers only for
     // itself: it is a credential the owner handed to a script for one app, and it must
@@ -170,6 +173,7 @@ public class OAuthStore : IOAuthStore
             $@"UPDATE oauth_grants SET last_used_at = now()
                WHERE id = @id AND revoked_at IS NULL
                RETURNING {GrantColumns},
+                 (SELECT u.email FROM users u WHERE u.id = oauth_grants.subject_id) AS subject_email,
                  (SELECT COALESCE(SUM(d.denied_count), 0)::int FROM oauth_grants d
                   WHERE d.denied_at > now() - interval '{DeniedWindowMinutes} minutes'
                   AND CASE WHEN oauth_grants.kind = 'service' THEN d.id = oauth_grants.id

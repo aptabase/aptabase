@@ -177,6 +177,14 @@ public class QueryApiGate
             return;
         }
 
+        // A grant can be older than the list of allowed accounts, or than a removal from it
+        if (!_env.IsQueryApiEnabledFor(grant.SubjectEmail))
+        {
+            context.Response.StatusCode = 403;
+            await WriteError(context, "not_available", RequiresQueryApiAttribute.NotAvailableMessage);
+            return;
+        }
+
         var mcp = await ReadMcpMessage(context);
 
         var withinLimit = mcp.IsProtocol
