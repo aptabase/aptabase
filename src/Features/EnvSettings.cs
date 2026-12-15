@@ -115,6 +115,15 @@ public class EnvSettings
     // Variable Name: QUERY_API_ENABLED (default: false)
     public bool QueryApiEnabled { get; private set; }
 
+    // The accounts that can use the query API, as e-mail addresses separated by ; or ,
+    // Everyone can when this is empty. Used to try it on a few accounts first. It has no
+    // effect while QUERY_API_ENABLED is off.
+    // Variable Name: QUERY_API_ALLOWED_EMAILS
+    public IReadOnlySet<string> QueryApiAllowedEmails { get; private set; } = new HashSet<string>();
+
+    public bool IsQueryApiEnabledFor(string email)
+        => QueryApiEnabled && (QueryApiAllowedEmails.Count == 0 || QueryApiAllowedEmails.Contains(email.Trim()));
+
     // The key that signs OAuth access tokens. Kept apart from AUTH_SECRET so that a leak of
     // one does not compromise the other. Derived from AUTH_SECRET when not set.
     // Variable Name: OAUTH_SIGNING_SECRET
@@ -154,6 +163,7 @@ public class EnvSettings
             SelfBaseUrl = baseUrl,
             Origin = new Uri(baseUrl).GetLeftPart(UriPartial.Authority).ToLowerInvariant(),
             QueryApiEnabled = GetBool("QUERY_API_ENABLED"),
+            QueryApiAllowedEmails = ParseEmailList(Get("QUERY_API_ALLOWED_EMAILS")),
             OAuthSigningKey = ResolveOAuthSigningKey(Get("OAUTH_SIGNING_SECRET"), authSecret),
             OAuthConsentKey = DeriveKey(authSecret, "aptabase-oauth-consent-v1"),
             TinybirdQueryApiToken = Get("TINYBIRD_QUERY_API_TOKEN") is { Length: > 0 } apiToken ? apiToken : tinybirdToken,

@@ -42,9 +42,10 @@ const MenuItem = (props: {
 export function UserMenu(props: Props) {
   const billing = useBillingState();
 
-  // null means the query API is switched off on the server
+  // null means the query API is off, on the server or for this account. Hidden while
+  // loading too, so that it never flashes up for an account that cannot use it.
   const { data: grants } = useGrants();
-  const showConnectedApps = grants !== null;
+  const showConnectedApps = !!grants;
 
   return (
     <Menu as="div" className="relative">

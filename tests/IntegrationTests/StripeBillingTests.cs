@@ -69,6 +69,13 @@ public class StripeBillingTests
             billing.GetProperty("subscriptions")[0].GetProperty("id").GetString().Should().Be(subId);
             billing.GetProperty("planPicker").GetBoolean().Should().BeTrue();
 
+            // The query API sizes its allowance from the same plan. The tier is kept for a minute.
+            _fixture.GetService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove($"query-api-tier:{user.Id}");
+            var api = await _fixture.UserB.GetJson<JsonElement>("/api/_billing/api-usage");
+            api.GetProperty("tier").GetString().Should().Be("Starter");
+            api.GetProperty("allowance").GetInt64().Should().Be(5_000);
+            _fixture.GetService<Microsoft.Extensions.Caching.Memory.IMemoryCache>().Remove($"query-api-tier:{user.Id}");
+
             // The event only points at the subscription: what Stripe has now is what is stored,
             // here a switch of plan with a cancellation scheduled
             var endsAt = DateTime.UtcNow.AddDays(20);
