@@ -1,23 +1,52 @@
 import { CountryFlag, CountryName } from "@features/geo";
 import { formatDate, formatTime } from "@fns/format-date";
 import { formatNumber } from "@fns/format-number";
-import { IconClick, IconClock, IconDeviceDesktop, IconDevices, IconMap, IconUser } from "@tabler/icons-react";
+import {
+  IconArrowDown,
+  IconArrowsSort,
+  IconArrowUp,
+  IconClick,
+  IconClock,
+  IconDeviceDesktop,
+  IconDevices,
+  IconMap,
+  IconUser,
+} from "@tabler/icons-react";
+import { ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
 import { OSIcon } from "../dashboard/icons/os";
-import { LiveRecentSession } from "../query";
-
-export type SessionStartEndDateFilters = {
-  startDate?: string;
-  endDate?: string;
-  sessionId?: string;
-};
+import { LiveRecentSession, SessionSortBy } from "../query";
+import { SessionFilters } from "./sessions-paging";
 
 type Props = {
   appId: string;
   sessions: LiveRecentSession[];
   isLoading: boolean;
-  sessionFilters?: SessionStartEndDateFilters;
+  sessionFilters: SessionFilters;
+  onSort: (column: SessionSortBy) => void;
 };
+
+type SortableHeaderProps = {
+  column: SessionSortBy;
+  sessionFilters: SessionFilters;
+  onSort: (column: SessionSortBy) => void;
+  children: ReactNode;
+};
+
+function SortableHeader({ column, sessionFilters, onSort, children }: SortableHeaderProps) {
+  const direction = sessionFilters.sortBy === column ? sessionFilters.sortDirection : undefined;
+  const ariaSort = direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none";
+  const SortIcon = direction === "asc" ? IconArrowUp : direction === "desc" ? IconArrowDown : IconArrowsSort;
+
+  return (
+    <th scope="col" aria-sort={ariaSort} className="px-3 py-3.5 text-left text-sm font-semibold">
+      <button type="button" onClick={() => onSort(column)} className="flex items-center gap-2">
+        {children}
+        <SortIcon className={`h-4 w-4 ${direction ? "" : "text-muted-foreground"}`} />
+      </button>
+    </th>
+  );
+}
 
 export function SessionsGridDisplay(props: Props) {
   const navigate = useNavigate();
@@ -68,18 +97,14 @@ export function SessionsGridDisplay(props: Props) {
                     Timestamp
                   </div>
                 </th>
-                <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold">
-                  <div className="flex items-center gap-2">
-                    <IconClock className="text-muted-foreground h-5 w-5" />
-                    Duration
-                  </div>
-                </th>
-                <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold">
-                  <div className="flex items-center gap-2">
-                    <IconClick className="text-muted-foreground h-5 w-5" />
-                    Events
-                  </div>
-                </th>
+                <SortableHeader column="duration" sessionFilters={props.sessionFilters} onSort={props.onSort}>
+                  <IconClock className="text-muted-foreground h-5 w-5" />
+                  Duration
+                </SortableHeader>
+                <SortableHeader column="events" sessionFilters={props.sessionFilters} onSort={props.onSort}>
+                  <IconClick className="text-muted-foreground h-5 w-5" />
+                  Events
+                </SortableHeader>
                 <th scope="col" className="px-3 py-3.5 text-left text-sm font-semibold">
                   <div className="flex items-center gap-2">
                     <IconMap className="text-muted-foreground h-5 w-5" />
