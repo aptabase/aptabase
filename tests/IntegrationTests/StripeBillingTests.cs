@@ -79,8 +79,12 @@ public class StripeBillingTests
             // The event only points at the subscription: what Stripe has now is what is stored,
             // here a switch of plan with a cancellation scheduled
             var endsAt = DateTime.UtcNow.AddDays(20);
+            await SetLock(user.Id, 'O', 'H');
             Stripe(subId, "cancelled", FakeStripeClient.Plan2M, user.Id, endsAt);
             (await Notify("customer.subscription.updated", subId)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            // Cancelling is not a way out of an overuse lock
+            (await IsLocked(user.Id)).Should().BeTrue();
 
             stored = await Stored(subId);
             stored!.Status.Should().Be("cancelled");
