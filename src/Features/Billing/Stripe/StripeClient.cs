@@ -19,6 +19,10 @@ public interface IStripeClient
     Task<string> CreatePortalSession(string customerId, CancellationToken cancellationToken);
     // The subscription as Stripe has it right now, or null when it does not exist
     Task<StripeSubscription?> GetSubscription(string subscriptionId, CancellationToken cancellationToken);
+    // Ends the subscription now, so it is never charged again. Returns normally when it
+    // will not be charged again, whether this call cancelled it or it had ended before.
+    // Throws in every other case.
+    Task CancelSubscription(string subscriptionId, CancellationToken cancellationToken);
 }
 
 public class StripeClient : IStripeClient
@@ -127,6 +131,30 @@ public class StripeClient : IStripeClient
     {
         using var doc = await Send(HttpMethod.Get, $"/v1/subscriptions/{Uri.EscapeDataString(subscriptionId)}?expand[]=items.data.price.product", null, cancellationToken, allowNotFound: true);
         return doc is null ? null : StripeSubscription.Parse(doc.RootElement);
+    }
+
+    public async Task CancelSubscription(string subscriptionId, CancellationToken cancellationToken)
+    {
+        var path = $"/v1/subscriptions/{Uri.EscapeDataString(subscriptionId)}";
+
+        using var request = new HttpRequestMessage(HttpMethod.Delete, path);
+        using var response = await _httpClient.SendAsync(request, cancellationToken);
+        if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotFound)
+            return;
+
+        // Refused: that is fine only if the subscription has already ended, which is asked
+        // for rather than read out of the error message
+        var refusal = await response.Content.ReadAsStringAsync(cancellationToken);
+
+        var current = await GetSubscription(subscriptionId, cancellationToken);
+        if (current is null || current.Status == StripeSubscription.Ended)
+        {
+            _logger.LogInformation("Stripe subscription {SubscriptionId} had already ended", subscriptionId);
+            return;
+        }
+
+        _logger.LogError("Stripe refused to cancel subscription {SubscriptionId} ({Status}) with {StatusCode}: {Body}", subscriptionId, current.Status, (int)response.StatusCode, refusal);
+        throw new HttpRequestException($"Stripe refused to cancel the subscription with status {(int)response.StatusCode}");
     }
 
     private async Task<JsonDocument?> Send(HttpMethod method, string path, Dictionary<string, string>? form, CancellationToken cancellationToken, bool allowNotFound = false)

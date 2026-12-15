@@ -15,6 +15,9 @@ public class FakeStripeClient : IStripeClient
 
     public ConcurrentDictionary<string, StripeSubscription> Subscriptions { get; } = new();
     public ConcurrentQueue<(string UserId, string PriceId, string? CustomerId)> Checkouts { get; } = new();
+    // The subscriptions asked to be cancelled, and those "Stripe" fails to cancel
+    public ConcurrentQueue<string> Cancelled { get; } = new();
+    public ConcurrentDictionary<string, bool> FailingCancels { get; } = new();
 
     public Task<StripePlan[]> GetPlans(CancellationToken cancellationToken)
     {
@@ -41,5 +44,14 @@ public class FakeStripeClient : IStripeClient
     public Task<StripeSubscription?> GetSubscription(string subscriptionId, CancellationToken cancellationToken)
     {
         return Task.FromResult(Subscriptions.TryGetValue(subscriptionId, out var sub) ? sub : null);
+    }
+
+    public Task CancelSubscription(string subscriptionId, CancellationToken cancellationToken)
+    {
+        if (FailingCancels.ContainsKey(subscriptionId))
+            throw new HttpRequestException("Stripe request failed with status 500");
+
+        Cancelled.Enqueue(subscriptionId);
+        return Task.CompletedTask;
     }
 }

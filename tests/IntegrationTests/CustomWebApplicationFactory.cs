@@ -25,6 +25,10 @@ public class CustomWebApplicationFactory<TProgram>
         builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IStripeClient>(new FakeStripeClient());
+            // ...and neither does one reach LemonSqueezy
+            var lemonSqueezy = new FakeLemonSqueezyApi();
+            services.AddSingleton(lemonSqueezy);
+            services.AddHttpClient("LemonSqueezy").ConfigurePrimaryHttpMessageHandler(() => lemonSqueezy);
         });
     }
 }
