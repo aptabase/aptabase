@@ -35,6 +35,9 @@ public interface IApiMetering
     /// <summary>Counts one request against the owner's monthly allowance, or refuses it.</summary>
     Task<QuotaDecision> CountAsync(string grantId, string appId, string ownerId, long? allowance, CancellationToken cancellationToken);
 
+    /// <summary>Gives back a request counted by <see cref="CountAsync"/> that got no answer.</summary>
+    Task RefundAsync(string grantId, string appId, string ownerId, CancellationToken cancellationToken);
+
     /// <summary>The owner's usage this month, without counting anything.</summary>
     Task<QuotaDecision> PeekAsync(string ownerId, long? allowance, CancellationToken cancellationToken);
 
@@ -109,6 +112,15 @@ public class ApiMetering : IApiMetering
 
         await tx.CommitAsync(cancellationToken);
         return new QuotaDecision(true, used, allowance, resetsAt);
+    }
+
+    public async Task RefundAsync(string grantId, string appId, string ownerId, CancellationToken cancellationToken)
+    {
+        using var cn = _db.Connection;
+        await cn.ExecuteAsync(new CommandDefinition(
+            $@"UPDATE api_grant_usage SET requests = requests - 1, modified_at = now()
+               WHERE grant_id = @grantId AND app_id = @appId AND owner_id = @ownerId AND period = {Period} AND requests > 0",
+            new { grantId, appId, ownerId }, cancellationToken: cancellationToken));
     }
 
     public async Task<QuotaDecision> PeekAsync(string ownerId, long? allowance, CancellationToken cancellationToken)

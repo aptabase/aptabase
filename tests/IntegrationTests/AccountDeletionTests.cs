@@ -75,6 +75,7 @@ public class AccountDeletionTests
         OAuthTestClient oauth, AccountClient leaver, string ownAppId, TokenSet userTokens, string serviceId, string serviceSecret)
     {
         var foreign = await _fixture.UserB.CreateApp(Guid.NewGuid().ToString());
+        var sibling = await oauth.ConnectCursor(leaver);
 
         // A stale or guessed app id is a 403 and costs nothing from the allowance
         for (var i = 0; i < 19; i++)
@@ -98,16 +99,22 @@ public class AccountDeletionTests
         (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
         (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
 
-        // A user grant that keeps hammering through the slow-down ends up revoked. The
-        // service client never is, however many denials it has collected.
+        // With the user's denials past the revoke threshold, requests for an app the user can
+        // read are still only slowed. Neither connection is revoked for making them.
         using (var cn = _fixture.GetService<Aptabase.Data.IDbContext>().Connection)
             await Dapper.SqlMapper.ExecuteAsync(cn,
                 @"UPDATE oauth_grants SET denied_count = 200, denied_at = now()
                   WHERE kind = 'user' AND revoked_at IS NULL
                   AND subject_id = (SELECT subject_id FROM oauth_grants WHERE id = @serviceId)", new { serviceId });
 
-        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
-        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", userTokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        foreach (var token in new[] { sibling.AccessToken, userTokens.AccessToken, sibling.AccessToken, userTokens.AccessToken })
+            (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", token)).StatusCode.Should().Be((HttpStatusCode)429);
+
+        // The connection that keeps asking for an app it cannot read is revoked, and only
+        // that one. The service client never is, however many denials it has collected.
+        (await oauth.Get($"/api/v1/apps/{foreign.Id}/metrics", userTokens.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
+        (await oauth.Get($"/api/v1/apps/{foreign.Id}/metrics", userTokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await oauth.Get($"/api/v1/apps/{ownAppId}/metrics?period=7d", sibling.AccessToken)).StatusCode.Should().Be((HttpStatusCode)429);
 
         var grants = await leaver.GetJson<System.Text.Json.JsonElement>("/api/_oauth/grants");
         grants.EnumerateArray().Should().Contain(g => g.GetProperty("revokedReason").GetString() == "access_failures");

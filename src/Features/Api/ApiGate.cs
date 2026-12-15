@@ -189,25 +189,6 @@ public class ApiGate
             return;
         }
 
-        if (grant.SubjectDenied >= ApiLimits.DeniedSlowDownThreshold)
-            _limits.SlowDown(grant.DenialSubject);
-
-        // A subject that kept asking for apps it cannot read is slowed down. A client that
-        // keeps going regardless is a runaway or a probe: each such request counts as one
-        // more denial, and a user grant that reaches the second threshold is revoked. The
-        // rate limit above bounds how many of these writes one grant can cause. The subject
-        // is the user for their connections and the grant itself for a service client, so
-        // a service client's denials never reach the owner's other credentials.
-        if (_limits.IsSlowed(grant.DenialSubject, out var slowedFor))
-        {
-            var total = await _store.RecordDenied(grant.Id, context.RequestAborted);
-            if (total >= ApiLimits.DeniedRevokeThreshold && !grant.IsService)
-                await _store.RevokeGrant(grant.Id, RevokedReason.AccessFailures, context.RequestAborted);
-
-            await TooManyRequests(context, slowedFor, "Too many requests for apps this account cannot access. Try again later.");
-            return;
-        }
-
         // An MCP tool call for which the token lacks the scope is answered at the HTTP level,
         // with the challenge that tells the client which scope to ask for. Returning a tool
         // error instead would leave the client with no way to start a step-up authorization.
@@ -304,6 +285,13 @@ public class ApiGate
                 return null;
 
             _cache.Set(cacheKey, grant, TimeSpan.FromSeconds(60));
+
+            // Picks up a slow-down that another instance started. Only on a fresh load and
+            // only when none is running here: the cached count outlives its window, and
+            // applying it on every request would keep pushing the end of the slow-down back.
+            // ApiQueryService is what turns requests away while it lasts.
+            if (grant.SubjectDenied >= ApiLimits.DeniedSlowDownThreshold && !_limits.IsSlowed(grant.DenialSubject, out _))
+                _limits.SlowDown(grant.DenialSubject);
         }
 
         // A token that names a different subject or client than its grant was not issued
