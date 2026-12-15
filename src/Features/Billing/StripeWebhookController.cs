@@ -163,9 +163,10 @@ public class StripeWebhookController : Controller
                 endsAt = sub.EndsAt,
             });
 
-        // Only a subscription that grants its plan lifts a lock
-        var granted = new Subscription { Status = sub.Status, EndsAt = sub.EndsAt };
-        if (granted.IsInEffect(DateTime.UtcNow))
+        // Only a subscription that is being paid for lifts a lock, as for LemonSqueezy. A cancelled
+        // one keeps its plan until the end date, but cancelling must not let an account that is
+        // over its limit resume.
+        if (sub.Status is "active" or "on_trial")
         {
             await _db.Connection.ExecuteAsync(
                 @"UPDATE users SET lock_reason = null, lock_level = null, locked_at = null WHERE id = @ownerId",
