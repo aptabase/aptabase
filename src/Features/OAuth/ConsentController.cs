@@ -84,9 +84,10 @@ public class ConsentController : Controller
         var apps = await _access.ListReadableApps(user.Id, cancellationToken);
         var current = await _store.FindUserGrant(user.Id, request.ClientId, cancellationToken);
 
-        // What the page shows is what the grant will hold: what the client asks for now,
-        // plus what the user already gave it. Never something the user cannot see.
-        var scopes = OAuthScopes.All.Where(s => request.Scopes.Contains(s) || (current?.HasScope(s) ?? false)).ToArray();
+        // Every permission is offered, so that the user can give session access right away. A
+        // client asks for statistics first and for sessions only once it needs them. What it
+        // did not ask for, and does not have yet, starts unticked.
+        var preselected = OAuthScopes.All.Where(s => request.Scopes.Contains(s) || (current?.HasScope(s) ?? false)).ToArray();
 
         return Ok(new
         {
@@ -98,8 +99,8 @@ public class ConsentController : Controller
                 host = new Uri(client.Url).Host,
                 verified = client.Verified,
             },
-            scopes,
-            requestedScopes = request.Scopes,
+            scopes = OAuthScopes.All,
+            preselectedScopes = preselected,
             apps = apps.Select(a => new { id = a.Id, name = a.Name, iconPath = a.IconPath, hasOwnership = a.HasOwnership }),
             current = current is null ? null : new
             {
@@ -135,10 +136,10 @@ public class ConsentController : Controller
             return Ok(new { redirectUrl = BuildRedirect(request, new() { ["error"] = "access_denied" }) });
         }
 
-        var current = await _store.FindUserGrant(user.Id, request.ClientId, cancellationToken);
-        var offered = OAuthScopes.All.Where(s => request.Scopes.Contains(s) || (current?.HasScope(s) ?? false)).ToArray();
-        var scopes = body.Scopes.Distinct().ToArray();
-        if (scopes.Length == 0 || scopes.Any(s => !offered.Contains(s)))
+        // The user may pick more than the client asked for. The token response names the scopes
+        // the grant ended up with, which is how the client learns about it.
+        var scopes = OAuthScopes.All.Where(body.Scopes.Contains).ToArray();
+        if (scopes.Length == 0 || body.Scopes.Any(s => !OAuthScopes.All.Contains(s)))
             return BadRequest(new { error = "scopes", message = "Pick at least one of the permissions shown." });
 
         // Every chosen app is checked against what the signed-in user can read right now.

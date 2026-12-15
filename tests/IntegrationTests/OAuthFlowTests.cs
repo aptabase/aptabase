@@ -128,6 +128,35 @@ public class OAuthFlowTests
         (await decision.Content.ReadAsStringAsync()).Should().NotContain("attacker.example/callback?");
     }
 
+    // Clients ask for statistics first. The user can still give session access right away.
+    [Fact]
+    public async Task Consent_Offers_Session_Access_The_Client_Did_Not_Ask_For()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var oauth = new OAuthTestClient(_fixture.CreateClient());
+        (await oauth.Connect(_fixture.UserA)).Scope.Should().Be("stats:read");
+
+        var (verifier, challenge) = OAuthTestClient.NewPkce();
+        await _fixture.UserA.Http.GetAsync(OAuthTestClient.AuthorizeUrl(challenge, scope: "stats:read"));
+        var shown = await _fixture.UserA.GetJson<JsonElement>("/api/_oauth/consent");
+        shown.GetProperty("scopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("stats:read", "sessions:read");
+        shown.GetProperty("preselectedScopes").EnumerateArray().Select(s => s.GetString()).Should().Equal("stats:read");
+        var requestId = shown.GetProperty("requestId").GetString();
+
+        // Only permissions that exist
+        var unknown = await _fixture.UserA.Http.PostAsJsonAsync("/api/_oauth/consent", new { requestId, allow = true, scopes = new[] { "stats:read", "admin" } });
+        unknown.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+
+        var decision = await _fixture.UserA.Http.PostAsJsonAsync("/api/_oauth/consent", new { requestId, allow = true, scopes = new[] { "stats:read", "sessions:read" } });
+        decision.StatusCode.Should().Be(HttpStatusCode.OK, await decision.Content.ReadAsStringAsync());
+        var redirect = (await decision.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("redirectUrl").GetString()!;
+
+        // The token response tells the client what it got, and the access works
+        var tokens = await oauth.ExchangeCode(System.Web.HttpUtility.ParseQueryString(new Uri(redirect).Query)["code"]!, verifier);
+        tokens.Scope.Should().Be("stats:read sessions:read");
+        (await oauth.Get($"/api/v1/apps/{app.Id}/sessions?live=true", tokens.AccessToken)).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
     [Fact]
     public async Task Consent_Rejects_Apps_The_User_Cannot_Read()
     {
