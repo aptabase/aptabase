@@ -25,7 +25,9 @@ public class QueryApiDocumentTransformer : IOpenApiDocumentTransformer
             Description = "Read access to the analytics of your Aptabase apps. Authenticate with an OAuth 2.1 access token: "
                 + "interactive clients use the authorization code flow with PKCE, unattended clients use client credentials with a service client created in the app settings. "
                 + $"Request tokens with resource={_env.Origin}. "
-                + "The app key that ships inside your apps is public and never grants read access.",
+                + "The app key that ships inside your apps is public and never grants read access. "
+                + $"A connection runs {QueryApiSlots.PerGrant} queries at the same time. Further requests wait up to {QueryApiSlots.MaxWait.TotalSeconds:0} seconds for their turn, "
+                + "then get a 429 with the error busy and a Retry-After header. They are not counted against the allowance.",
         };
 
         document.Servers = [new OpenApiServer { Url = _env.Origin }];

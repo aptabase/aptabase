@@ -259,19 +259,6 @@ public class QueryApiRulesTests
     }
 
     [Fact]
-    public void Concurrent_queries_are_capped_per_grant()
-    {
-        var limits = new QueryApiLimits();
-
-        Enumerable.Range(0, QueryApiLimits.ConcurrentQueriesPerGrant).All(_ => limits.TryEnterQuery("g")).Should().BeTrue();
-        limits.TryEnterQuery("g").Should().BeFalse();
-        limits.TryEnterQuery("other").Should().BeTrue();
-
-        limits.ExitQuery("g");
-        limits.TryEnterQuery("g").Should().BeTrue();
-    }
-
-    [Fact]
     public void Next_reset_is_the_first_of_next_month_utc()
     {
         QueryApiMetering.NextReset(new DateTime(2026, 12, 31, 23, 59, 59, DateTimeKind.Utc)).Should().Be(new DateTime(2027, 1, 1, 0, 0, 0, DateTimeKind.Utc));

@@ -13,6 +13,7 @@ public static class QueryApiExtensions
         services.AddSingleton<TokenFailureLimiter>();
 
         services.AddSingleton<QueryApiLimits>();
+        services.AddSingleton(provider => new QueryApiSlots(provider.GetRequiredService<EnvSettings>().QueryApiMaxConcurrentQueries));
         services.AddSingleton<IQueryApiAccess, QueryApiAccess>();
         services.AddSingleton<IQueryApiTiers, QueryApiTiers>();
         services.AddSingleton<IQueryApiMetering, QueryApiMetering>();
@@ -24,7 +25,10 @@ public static class QueryApiExtensions
         {
             options.ServerInfo = new() { Name = "aptabase", Title = "Aptabase", Version = "1.0.0" };
             options.ServerInstructions = "Read-only access to Aptabase app analytics. Call list_apps first to get an app id, then query it. "
-                + "Prefer period presets over explicit dates, and daily granularity over hourly.";
+                + "Prefer period presets over explicit dates, and daily granularity over hourly. "
+                + $"This connection runs {QueryApiSlots.PerGrant} queries at the same time, so send at most {QueryApiSlots.PerGrant} tool calls in parallel. "
+                + $"Further calls wait up to {QueryApiSlots.MaxWait.TotalSeconds:0} seconds for their turn, then fail with the error busy. "
+                + $"A busy call did not run and was not counted: wait {QueryApiSlots.MaxWait.TotalSeconds:0} seconds and retry only the calls that failed.";
         })
         .WithHttpTransport(options => options.Stateless = true)
         .WithTools<McpTools>();
