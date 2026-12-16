@@ -138,8 +138,8 @@ public class EnvSettings
     public string TinybirdQueryApiToken { get; private set; } = "";
 
     // Maximum number of in-flight analytics queries from query API traffic, per instance.
-    // Variable Name: QUERY_API_MAX_CONCURRENT_QUERIES (default: 4)
-    public int QueryApiMaxConcurrentQueries { get; private set; } = 4;
+    // Variable Name: QUERY_API_MAX_CONCURRENT_QUERIES (default: 16)
+    public int QueryApiMaxConcurrentQueries { get; private set; } = 16;
 
     // scheme://host[:port] of BASE_URL. The OAuth issuer and the canonical resource identifier.
     public string Origin { get; private set; } = "";
@@ -167,7 +167,7 @@ public class EnvSettings
             OAuthSigningKey = ResolveOAuthSigningKey(Get("OAUTH_SIGNING_SECRET"), authSecret),
             OAuthConsentKey = DeriveKey(authSecret, "aptabase-oauth-consent-v1"),
             TinybirdQueryApiToken = Get("TINYBIRD_QUERY_API_TOKEN") is { Length: > 0 } apiToken ? apiToken : tinybirdToken,
-            QueryApiMaxConcurrentQueries = maxConcurrentQueries > 0 ? maxConcurrentQueries : 4,
+            QueryApiMaxConcurrentQueries = maxConcurrentQueries > 0 ? maxConcurrentQueries : 16,
             ConnectionString = GetOrNull("ConnectionStrings__postgresdb") ?? MustGet("DATABASE_URL"),
             ClickHouseConnectionString = GetOrNull("ConnectionStrings__clickhousedb") ?? Get("CLICKHOUSE_URL"),
             TinybirdBaseUrl = Get("TINYBIRD_BASE_URL"),

@@ -3,7 +3,11 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Aptabase.IntegrationTests.Clients;
+using Aptabase.Features.QueryApi;
+using Aptabase.Features.Stats;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Xunit;
 
 namespace Aptabase.IntegrationTests;
@@ -22,7 +26,7 @@ public class McpTests
         _oauth = new OAuthTestClient(fixture.CreateClient());
     }
 
-    private async Task<HttpResponseMessage> Rpc(string token, string method, object? parameters = null, int id = 1)
+    private async Task<HttpResponseMessage> Rpc(string token, string method, object? parameters = null, int id = 1, HttpClient? http = null)
     {
         var request = new HttpRequestMessage(HttpMethod.Post, "/mcp")
         {
@@ -31,7 +35,7 @@ public class McpTests
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         request.Headers.Accept.ParseAdd("application/json");
         request.Headers.Accept.ParseAdd("text/event-stream");
-        return await _http.SendAsync(request);
+        return await (http ?? _http).SendAsync(request);
     }
 
     // The transport may answer as plain JSON or as a one-message event stream
@@ -91,6 +95,91 @@ public class McpTests
         (await Rpc(tokens.AccessToken, "tools/list")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
+    // What an agent does: eight tool calls at once
+    [Fact]
+    public async Task A_burst_of_tool_calls_is_answered_two_at_a_time()
+    {
+        var backend = new SlowQueryClient { Delay = TimeSpan.FromMilliseconds(200) };
+        using var factory = new CustomWebApplicationFactory<Program>();
+        using var slow = WithBackend(factory, backend);
+        var (token, appId) = await ServiceToken();
+
+        var results = await Burst(slow.CreateClient(), token, appId, ["24h", "48h", "today", "yesterday", "7d", "14d", "30d", "month"]);
+
+        results.Should().OnlyContain(r => !r.Failed);
+        backend.Peak.Should().Be(QueryApiSlots.PerGrant);
+    }
+
+    [Fact]
+    public async Task Tool_calls_that_wait_too_long_say_how_to_retry_and_the_retry_works()
+    {
+        var backend = new SlowQueryClient { Delay = QueryApiSlots.MaxWait + TimeSpan.FromSeconds(2) };
+        using var factory = new CustomWebApplicationFactory<Program>();
+        using var slow = WithBackend(factory, backend);
+        var http = slow.CreateClient();
+        var (token, appId) = await ServiceToken();
+
+        var results = await Burst(http, token, appId, ["24h", "48h", "today", "yesterday", "7d", "14d", "30d", "month"]);
+
+        results.Count(r => !r.Failed).Should().Be(QueryApiSlots.PerGrant);
+        var refused = results.Where(r => r.Failed).ToArray();
+        refused.Should().OnlyContain(r => r.Json.GetProperty("error").GetString() == "busy");
+        refused.Should().OnlyContain(r => r.Json.GetProperty("message").GetString()!.Contains("Wait 5 seconds, then retry only the queries that failed, 2 at a time."));
+        backend.Started.Should().Be(QueryApiSlots.PerGrant, "a refused call never reaches the analytics backend");
+
+        backend.Delay = TimeSpan.Zero;
+        (await Burst(http, token, appId, refused.Select(r => r.Period).ToArray())).Should().OnlyContain(r => !r.Failed);
+        backend.Peak.Should().Be(QueryApiSlots.PerGrant);
+    }
+
+    private static Microsoft.AspNetCore.Mvc.Testing.WebApplicationFactory<Program> WithBackend(CustomWebApplicationFactory<Program> factory, IQueryClient backend)
+        => factory.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        {
+            s.RemoveAll<IQueryClient>();
+            s.AddSingleton(backend);
+        }));
+
+    private async Task<(string Token, string AppId)> ServiceToken()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+        var (clientId, secret) = await OAuthTestClient.CreateServiceClient(_fixture.UserA, app.Id);
+        return ((await _oauth.ClientCredentials(clientId, secret)).AccessToken, app.Id);
+    }
+
+    private async Task<(string Period, bool Failed, JsonElement Json)[]> Burst(HttpClient http, string token, string appId, string[] periods)
+        => await Task.WhenAll(periods.Select(async period =>
+        {
+            var result = await ReadResult(await Rpc(token, "tools/call", new { name = "get_metrics", arguments = new { appId, period } }, http: http));
+            return (period, result.TryGetProperty("isError", out var isError) && isError.GetBoolean(), ToolJson(result));
+        }));
+
+    private class SlowQueryClient : IQueryClient
+    {
+        private readonly object _lock = new();
+        private int _running;
+
+        public TimeSpan Delay { get; set; }
+        public int Started { get; private set; }
+        public int Peak { get; private set; }
+
+        public async Task<QueryResponse<T>> QueryApiAsync<T>(string name, IReadOnlyDictionary<string, string?> args, CancellationToken cancellationToken)
+        {
+            lock (_lock)
+            {
+                Started++;
+                Peak = Math.Max(Peak, ++_running);
+            }
+            await Task.Delay(Delay, cancellationToken);
+            lock (_lock)
+                _running--;
+            return new QueryResponse<T>([], null);
+        }
+
+        public Task<IEnumerable<T>> NamedQueryAsync<T>(string name, object args, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public Task<T> NamedQuerySingleAsync<T>(string name, object args, CancellationToken cancellationToken) where T : new() => throw new NotSupportedException();
+        public Task<Stream> StreamResponseAsync(string query, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
     [Fact]
     public async Task Initialize_And_List_The_Eight_Tools()
     {
@@ -98,6 +187,7 @@ public class McpTests
 
         var init = await ReadResult(await Rpc(tokens.AccessToken, "initialize", Initialize));
         init.GetProperty("serverInfo").GetProperty("name").GetString().Should().Be("aptabase");
+        init.GetProperty("instructions").GetString().Should().Contain("send at most 2 tool calls in parallel");
 
         var tools = await ReadResult(await Rpc(tokens.AccessToken, "tools/list"));
         var names = tools.GetProperty("tools").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToArray();

@@ -36,7 +36,6 @@ public static class QueryApiPrincipalExtensions
 public class QueryApiLimits
 {
     public const int RequestsPerMinute = 120;
-    public const int ConcurrentQueriesPerGrant = 4;
 
     // MCP protocol messages (connecting, listing tools, the event stream) run no query.
     // They get a bucket of their own so that a grant that used up its minute can still
@@ -49,7 +48,6 @@ public class QueryApiLimits
     public const int DeniedRevokeThreshold = 100;
 
     private readonly ConcurrentDictionary<string, (long Window, int Count)> _requests = new();
-    private readonly ConcurrentDictionary<string, int> _inFlight = new();
     private readonly ConcurrentDictionary<string, DateTime> _slowedSubjects = new();
 
     /// <summary>Counts a request. False when the grant is over its rate limit; the out value is seconds until the window ends.</summary>
@@ -74,23 +72,6 @@ public class QueryApiLimits
 
         retryAfterSeconds = (int)(60 - now % 60);
         return updated.Count <= limit;
-    }
-
-    public bool TryEnterQuery(string grantId)
-    {
-        var count = _inFlight.AddOrUpdate(grantId, 1, (_, c) => c + 1);
-        if (count <= ConcurrentQueriesPerGrant)
-            return true;
-
-        ExitQuery(grantId);
-        return false;
-    }
-
-    public void ExitQuery(string grantId)
-    {
-        var count = _inFlight.AddOrUpdate(grantId, 0, (_, c) => Math.Max(0, c - 1));
-        if (count == 0)
-            _inFlight.TryRemove(new KeyValuePair<string, int>(grantId, 0));
     }
 
     public void SlowDown(string denialSubject)

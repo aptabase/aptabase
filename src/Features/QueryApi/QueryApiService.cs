@@ -53,7 +53,7 @@ public class QueryApiService : IQueryApiService
     private readonly IOAuthStore _store;
     private readonly QueryApiLimits _limits;
     private readonly IMemoryCache _cache;
-    private readonly SemaphoreSlim _globalQueries;
+    private readonly QueryApiSlots _slots;
     private readonly ILogger _logger;
 
     public QueryApiService(
@@ -63,8 +63,8 @@ public class QueryApiService : IQueryApiService
         IQueryApiMetering metering,
         IOAuthStore store,
         QueryApiLimits limits,
+        QueryApiSlots slots,
         IMemoryCache cache,
-        EnvSettings env,
         ILogger<QueryApiService> logger)
     {
         _queryClient = queryClient ?? throw new ArgumentNullException(nameof(queryClient));
@@ -73,9 +73,9 @@ public class QueryApiService : IQueryApiService
         _metering = metering ?? throw new ArgumentNullException(nameof(metering));
         _store = store ?? throw new ArgumentNullException(nameof(store));
         _limits = limits ?? throw new ArgumentNullException(nameof(limits));
+        _slots = slots ?? throw new ArgumentNullException(nameof(slots));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _globalQueries = new SemaphoreSlim(env.QueryApiMaxConcurrentQueries, env.QueryApiMaxConcurrentQueries);
     }
 
     // Starts from what the subject can read right now and narrows by the grant. The other
@@ -401,57 +401,41 @@ public class QueryApiService : IQueryApiService
         if (_cache.TryGetValue<object>(cacheKey, out var cached) && cached is not null)
             return QueryApiResult.Ok(cached);
 
-        // 4. Peak load is what moves our bill, so both caps come before the allowance:
-        // a request turned away here has cost its owner nothing
-        if (!_limits.TryEnterQuery(principal.GrantId))
-            return QueryApiError.Busy($"This token already has {QueryApiLimits.ConcurrentQueriesPerGrant} queries in flight.");
+        // 4. Peak load is what moves our bill, so the wait for a slot comes before the
+        // allowance: a request turned away here has cost its owner nothing
+        using var slot = await _slots.EnterAsync(principal.GrantId, QueryApiSlots.MaxWait, cancellationToken);
+        if (slot is null)
+            return QueryApiError.Busy();
 
+        // 5. Count against the owner's month, or stop here
+        var quota = await _metering.CountAsync(principal.GrantId, app.Id, app.OwnerId, tier.MonthlyRequests, cancellationToken);
+        if (!quota.Allowed)
+        {
+            return new QueryApiError
+            {
+                Status = 429,
+                Code = "quota_exceeded",
+                Message = $"The owner of this app has used all {quota.Allowance} API requests for this month. The allowance resets on {quota.ResetsAt:yyyy-MM-dd} (UTC).",
+                RetryAfterSeconds = Math.Max(1, (int)(quota.ResetsAt - DateTime.UtcNow).TotalSeconds),
+                Quota = quota,
+            };
+        }
+
+        // 6. One request counts once, however many queries it fans out into
+        object data;
         try
         {
-            if (!await _globalQueries.WaitAsync(0, cancellationToken))
-                return QueryApiError.Busy("The query API is at capacity, retry shortly.");
-
-            try
-            {
-                // 5. Count against the owner's month, or stop here
-                var quota = await _metering.CountAsync(principal.GrantId, app.Id, app.OwnerId, tier.MonthlyRequests, cancellationToken);
-                if (!quota.Allowed)
-                {
-                    return new QueryApiError
-                    {
-                        Status = 429,
-                        Code = "quota_exceeded",
-                        Message = $"The owner of this app has used all {quota.Allowance} API requests for this month. The allowance resets on {quota.ResetsAt:yyyy-MM-dd} (UTC).",
-                        RetryAfterSeconds = Math.Max(1, (int)(quota.ResetsAt - DateTime.UtcNow).TotalSeconds),
-                        Quota = quota,
-                    };
-                }
-
-                // 6. One request counts once, however many queries it fans out into
-                object data;
-                try
-                {
-                    data = await planned.Execute!(planned.Args, cancellationToken);
-                }
-                catch (Exception ex) when (IsBackendFailure(ex) && !cancellationToken.IsCancellationRequested)
-                {
-                    _logger.LogError(ex, "Query API endpoint {Endpoint} failed at the analytics backend for {AppId}", endpoint, storedAppId);
-                    await Refund(principal.GrantId, app);
-                    return QueryApiError.Unavailable();
-                }
-
-                _cache.Set(cacheKey, data, CacheLifetime);
-                return QueryApiResult.Ok(data);
-            }
-            finally
-            {
-                _globalQueries.Release();
-            }
+            data = await planned.Execute!(planned.Args, cancellationToken);
         }
-        finally
+        catch (Exception ex) when (IsBackendFailure(ex) && !cancellationToken.IsCancellationRequested)
         {
-            _limits.ExitQuery(principal.GrantId);
+            _logger.LogError(ex, "Query API endpoint {Endpoint} failed at the analytics backend for {AppId}", endpoint, storedAppId);
+            await Refund(principal.GrantId, app);
+            return QueryApiError.Unavailable();
         }
+
+        _cache.Set(cacheKey, data, CacheLifetime);
+        return QueryApiResult.Ok(data);
     }
 
     // An error status, a dropped connection, a timeout or an unreadable answer. Anything else

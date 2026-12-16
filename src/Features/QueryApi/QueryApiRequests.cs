@@ -27,7 +27,20 @@ public class QueryApiError
         RequiredScope = scope,
     };
 
-    public static QueryApiError Busy(string message) => new() { Status = 429, Code = "busy", Message = message, RetryAfterSeconds = 1 };
+    // Written for an agent as much as for a developer: many MCP clients show the model
+    // nothing but this text, so it has to say what to do next
+    public static QueryApiError Busy()
+    {
+        var seconds = (int)QueryApiSlots.MaxWait.TotalSeconds;
+        return new()
+        {
+            Status = 429,
+            Code = "busy",
+            Message = $"This query did not run and was not counted: no query slot came free. A connection can run {QueryApiSlots.PerGrant} queries at the same time. "
+                + $"Wait {seconds} seconds, then retry only the queries that failed, {QueryApiSlots.PerGrant} at a time.",
+            RetryAfterSeconds = seconds,
+        };
+    }
 
     public static QueryApiError SlowedDown(int retryAfterSeconds) => new()
     {
