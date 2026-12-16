@@ -52,7 +52,7 @@ export function AgentSetup() {
   return (
     <div className="space-y-8 max-w-[40rem]">
       <p className="text-sm text-muted-foreground">
-        Let Claude Code, Cursor or another MCP client answer questions about your analytics. There is no key to copy:
+        Let Claude, ChatGPT, Cursor or another MCP client answer questions about your analytics. There is no key to copy:
         the agent opens your browser, you sign in to Aptabase and choose which apps it may read.
       </p>
 
@@ -65,6 +65,12 @@ export function AgentSetup() {
         <div>
           <p className="text-xs text-muted-foreground">Claude desktop and web apps</p>
           <p className="text-sm">Settings, Connectors, Add custom connector, then paste the MCP server URL.</p>
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">ChatGPT on the web</p>
+          <p className="text-sm">
+            Plugins, the plus button, Add custom MCP server, then paste the MCP server URL and choose OAuth.
+          </p>
         </div>
       </div>
 
