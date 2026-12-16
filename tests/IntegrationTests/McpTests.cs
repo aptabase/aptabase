@@ -278,6 +278,47 @@ public class McpTests
         await _oauth.Connect(_fixture.UserB);
     }
 
+    // ChatGPT does not read the HTTP challenge of the test above. It wants the permission
+    // declared on the tool and the challenge inside the tool error.
+    [Fact]
+    public async Task ChatGpt_Connects_And_Is_Asked_For_Step_Up_In_The_Tool_Error()
+    {
+        var app = await _fixture.UserB.CreateApp(Guid.NewGuid().ToString());
+        var token = await ConnectChatGpt("stats:read");
+
+        var tools = (await ReadResult(await Rpc(token, "tools/list"))).GetProperty("tools").EnumerateArray().ToArray();
+        foreach (var tool in tools)
+        {
+            var scheme = tool.GetProperty("_meta").GetProperty("securitySchemes")[0];
+            scheme.GetProperty("type").GetString().Should().Be("oauth2");
+            scheme.GetProperty("scopes")[0].GetString().Should().Be(McpTools.RequiredScopes[tool.GetProperty("name").GetString()!]);
+        }
+
+        (await CallTool(token, "get_metrics", new { appId = app.Id })).TryGetProperty("_meta", out _).Should().BeFalse();
+
+        var refused = await CallTool(token, "list_sessions", new { appId = app.Id, live = true });
+        refused.GetProperty("isError").GetBoolean().Should().BeTrue();
+        ToolJson(refused).TryGetProperty("data", out _).Should().BeFalse();
+        var challenge = refused.GetProperty("_meta").GetProperty("mcp/www_authenticate")[0].GetString();
+        challenge.Should().StartWith($"Bearer resource_metadata=\"{OAuthTestClient.Origin}/.well-known/oauth-protected-resource\"");
+        challenge.Should().Contain("scope=\"sessions:read\"").And.Contain("error=\"insufficient_scope\"").And.Contain("error_description=\"");
+
+        var upgraded = await ConnectChatGpt("stats:read sessions:read");
+        ToolJson(await CallTool(upgraded, "list_sessions", new { appId = app.Id, live = true })).GetProperty("data").GetArrayLength().Should().Be(0);
+    }
+
+    private async Task<string> ConnectChatGpt(string scope)
+    {
+        var (verifier, challenge) = OAuthTestClient.NewPkce();
+        const string redirectUri = FakeClientMetadataFetcher.ChatGptRedirectUri;
+        const string clientId = Aptabase.Features.OAuth.OAuthClients.ChatGptClientId;
+        var code = await OAuthTestClient.Authorize(_fixture.UserB, challenge, scope, resource: OAuthTestClient.Origin, redirectUri: redirectUri, clientId: clientId);
+
+        var response = await _oauth.ExchangeCodeRaw(code, verifier, clientId, redirectUri, OAuthTestClient.Origin);
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        return (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("access_token").GetString()!;
+    }
+
     [Fact]
     public async Task Preflight_From_A_Browser_Client_Is_Allowed_And_The_Challenge_Is_Readable()
     {

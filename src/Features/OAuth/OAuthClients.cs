@@ -34,11 +34,16 @@ public static class OAuthClients
             ["http://localhost:8787/callback", "https://www.cursor.com/agents/mcp/oauth/callback"], true),
     ];
 
+    // ChatGPT identifies itself with this document for servers that send iss back (RFC 9207),
+    // as this one does. For others it uses one document per connection.
+    public const string ChatGptClientId = "https://chatgpt.com/oauth/client.json";
+
     // Metadata document URLs of clients we know. Anyone can host a document with any name,
     // so only these get the "Verified" label on the consent page.
     private static readonly HashSet<string> VerifiedMetadataUrls = new(StringComparer.Ordinal)
     {
         "https://claude.ai/oauth/claude-code-client-metadata",
+        ChatGptClientId,
     };
 
     public static ResolvedClient? FindBuiltIn(string clientId)

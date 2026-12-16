@@ -12,9 +12,17 @@ public class FakeClientMetadataFetcher : IClientMetadataFetcher
 {
     public const string ClientId = "https://client.test/oauth/metadata.json";
     public const string RedirectUri = "http://127.0.0.1/callback";
+    public const string ChatGptRedirectUri = "https://chatgpt.com/connector_platform_oauth_redirect";
 
     public Task<(string Body, TimeSpan? MaxAge)> FetchAsync(Uri url, CancellationToken cancellationToken)
     {
+        // The fields of ChatGPT's published document that matter here, as of December 2026
+        if (url.ToString() == OAuthClients.ChatGptClientId)
+            return Task.FromResult<(string, TimeSpan?)>(($$"""
+                { "client_id": "{{OAuthClients.ChatGptClientId}}", "client_name": "ChatGPT", "redirect_uris": ["{{ChatGptRedirectUri}}"],
+                  "token_endpoint_auth_method": "private_key_jwt", "token_endpoint_auth_methods_supported": ["none", "private_key_jwt"] }
+                """, null));
+
         if (url.ToString() != ClientId)
             throw new ClientMetadataException("The client metadata document could not be fetched.");
 

@@ -181,8 +181,10 @@ public class QueryApiGate
         // An MCP tool call for which the token lacks the scope is answered at the HTTP level,
         // with the challenge that tells the client which scope to ask for. Returning a tool
         // error instead would leave the client with no way to start a step-up authorization.
+        // ChatGPT is the exception: it reads the challenge from the tool error (McpTools.Result),
+        // so its call goes on to the query layer, which refuses it for the same reason.
         var missingScope = mcp.Tool is not null && McpTools.RequiredScopes.TryGetValue(mcp.Tool, out var scope) && !grant.HasScope(scope) ? scope : null;
-        if (missingScope is not null)
+        if (missingScope is not null && grant.ClientId != OAuthClients.ChatGptClientId)
         {
             context.Response.StatusCode = 403;
             context.Response.Headers.WWWAuthenticate = ChallengeHeader(_env, "insufficient_scope", missingScope);
