@@ -1,6 +1,8 @@
+using Aptabase.Features.QueryApi;
 using Dapper;
 using Aptabase.Data;
 using Aptabase.Features.Blob;
+using Aptabase.Features.OAuth;
 using Microsoft.AspNetCore.Mvc;
 using Aptabase.Features.Authentication;
 using System.ComponentModel.DataAnnotations;
@@ -71,9 +73,11 @@ public class AppsController : Controller
     private readonly IDbContext _db;
     private readonly EnvSettings _env;
     private readonly IBlobService _blobService;
+    private readonly IOAuthStore _oauthStore;
 
-    public AppsController(IDbContext db, EnvSettings env, IBlobService blobService)
+    public AppsController(IDbContext db, EnvSettings env, IBlobService blobService, IOAuthStore oauthStore)
     {
+        _oauthStore = oauthStore ?? throw new ArgumentNullException(nameof(oauthStore));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _env = env ?? throw new ArgumentNullException(nameof(env));
         _blobService = blobService ?? throw new ArgumentNullException(nameof(blobService));
@@ -187,6 +191,12 @@ public class AppsController : Controller
             appId = app.Id,
         });
 
+        // A service client reads this app and nothing else. Left alive, a job that still
+        // polls the deleted app would do nothing but collect denials.
+        await _oauthStore.RevokeServiceGrantsOfApp(app.Id, RevokedReason.AppDeleted, HttpContext.RequestAborted);
+
+        QueryApiAccessCache.Invalidate(HttpContext, app.Id);
+
         return Ok(new { });
     }
 
@@ -274,6 +284,8 @@ public class AppsController : Controller
             appId,
             email,
         });
+
+        QueryApiAccessCache.Invalidate(HttpContext, appId);
 
         return Ok(new { });
     }
@@ -404,6 +416,19 @@ public class AppsController : Controller
                             UPDATE apps SET owner_id = @newOwnerId WHERE id = @appId",
                             new { appId, newOwnerId = user.Id }, transaction);
 
+                        // a service client is bound to the owner who created it, so it does not
+                        // follow the app: the new owner creates their own
+                        await cn.ExecuteAsync(@"
+                            UPDATE oauth_grants
+                            SET revoked_at = now(), revoked_reason = 'app_transferred', modified_at = now()
+                            WHERE kind = 'service' AND app_ids->>0 = @appId AND revoked_at IS NULL",
+                            new { appId }, transaction);
+
+                        await cn.ExecuteAsync(@"
+                            DELETE FROM oauth_tokens
+                            WHERE grant_id IN (SELECT id FROM oauth_grants WHERE kind = 'service' AND app_ids->>0 = @appId)",
+                            new { appId }, transaction);
+
                         // add previous owner to shares
                         await cn.ExecuteAsync(@"
                             INSERT INTO app_shares (app_id, email, created_at)
@@ -439,6 +464,7 @@ public class AppsController : Controller
                         new { appId, purpose = purpose.ToString(), completedAt = DateTime.UtcNow }, transaction);
 
                     transaction.Commit();
+                    QueryApiAccessCache.Invalidate(HttpContext, appId);
                 }
                 catch
                 {

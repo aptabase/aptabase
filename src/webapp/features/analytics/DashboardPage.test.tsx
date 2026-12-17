@@ -45,6 +45,7 @@ vi.mock("./dashboard/CountryWidget", () => ({ CountryWidget: () => null }));
 vi.mock("./dashboard/EventWidget", () => ({ EventWidget: () => null }));
 vi.mock("./dashboard/OSWidget", () => ({ OSWidget: () => null }));
 vi.mock("./dashboard/OnboardingDashboard", () => ({ OnboardingDashboard: () => <p>onboarding</p> }));
+vi.mock("./dashboard/QueryApiBanner", () => ({ QueryApiBanner: () => null }));
 vi.mock("./dashboard/TeaserDashboardContainer", () => ({ TeaserDashboardContainer: () => null }));
 vi.mock("./dashboard/VersionWidget", () => ({ VersionWidget: () => null }));
 vi.mock("./dashboard/WidgetContainer", () => ({ WidgetContainer: () => null }));

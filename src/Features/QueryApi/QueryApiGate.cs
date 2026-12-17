@@ -1,0 +1,337 @@
+using System.Collections.Concurrent;
+using System.Net.Http.Headers;
+using System.Text.Json;
+using Aptabase.Features.OAuth;
+using Microsoft.Extensions.Caching.Memory;
+using Microsoft.IdentityModel.JsonWebTokens;
+
+namespace Aptabase.Features.QueryApi;
+
+/// <summary>
+/// Who a bearer request is: always a grant. The grant row is the source of truth, the
+/// claims in the token are only a pointer to it.
+/// </summary>
+public record QueryApiPrincipal(OAuthGrant Grant)
+{
+    public string GrantId => Grant.Id;
+    public string SubjectId => Grant.SubjectId;
+    public bool HasScope(string scope) => Grant.HasScope(scope);
+}
+
+public static class QueryApiPrincipalExtensions
+{
+    private const string ItemKey = "Aptabase.QueryApiPrincipal";
+
+    public static void SetApiPrincipal(this HttpContext context, QueryApiPrincipal principal) => context.Items[ItemKey] = principal;
+
+    public static QueryApiPrincipal GetApiPrincipal(this HttpContext context)
+        => context.Items[ItemKey] as QueryApiPrincipal ?? throw new InvalidOperationException("The request did not pass the query API gate.");
+}
+
+/// <summary>
+/// Per-grant and per-subject limits of the query API. In memory per instance: their job
+/// is to stop a runaway loop, not to meter. The monthly allowance, which is metered,
+/// lives in Postgres.
+/// </summary>
+public class QueryApiLimits
+{
+    public const int RequestsPerMinute = 120;
+
+    // MCP protocol messages (connecting, listing tools, the event stream) run no query.
+    // They get a bucket of their own so that a grant that used up its minute can still
+    // connect, and a client stuck in a reconnect loop is still stopped.
+    public const int ProtocolRequestsPerMinute = 600;
+
+    // App-access denials per denial subject (OAuthGrant.DenialSubject) in a ten-minute window: slow down at the first
+    // threshold, revoke the offending user grant at the second
+    public const int DeniedSlowDownThreshold = 20;
+    public const int DeniedRevokeThreshold = 100;
+
+    private readonly ConcurrentDictionary<string, (long Window, int Count)> _requests = new();
+    private readonly ConcurrentDictionary<string, DateTime> _slowedSubjects = new();
+
+    /// <summary>Counts a request. False when the grant is over its rate limit; the out value is seconds until the window ends.</summary>
+    public bool TryCountRequest(string grantId, out int retryAfterSeconds)
+        => TryCount(grantId, RequestsPerMinute, out retryAfterSeconds);
+
+    /// <summary>Counts an MCP protocol message, which is limited apart from queries.</summary>
+    public bool TryCountProtocolRequest(string grantId, out int retryAfterSeconds)
+        => TryCount($"{grantId}:protocol", ProtocolRequestsPerMinute, out retryAfterSeconds);
+
+    private bool TryCount(string key, int limit, out int retryAfterSeconds)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var window = now / 60;
+        var updated = _requests.AddOrUpdate(key, _ => (window, 1), (_, c) => c.Window == window ? (window, c.Count + 1) : (window, 1));
+
+        if (_requests.Count > 100_000)
+        {
+            foreach (var entry in _requests.Where(e => e.Value.Window != window).ToArray())
+                _requests.TryRemove(entry.Key, out _);
+        }
+
+        retryAfterSeconds = (int)(60 - now % 60);
+        return updated.Count <= limit;
+    }
+
+    public void SlowDown(string denialSubject)
+        => _slowedSubjects[denialSubject] = DateTime.UtcNow.AddMinutes(OAuthStore.DeniedWindowMinutes);
+
+    public bool IsSlowed(string denialSubject, out int retryAfterSeconds)
+    {
+        retryAfterSeconds = 0;
+        if (!_slowedSubjects.TryGetValue(denialSubject, out var until))
+            return false;
+
+        if (until <= DateTime.UtcNow)
+        {
+            _slowedSubjects.TryRemove(denialSubject, out _);
+            return false;
+        }
+
+        retryAfterSeconds = Math.Max(1, (int)(until - DateTime.UtcNow).TotalSeconds);
+        return true;
+    }
+}
+
+/// <summary>
+/// Stands in front of /api/v1 and /mcp. Validates the access token, loads the grant it
+/// points to, and applies the per-grant limits, in that order: nothing here keys on a
+/// claim that has not been verified. No cookie is ever read on these routes.
+/// </summary>
+public class QueryApiGate
+{
+    public const string OpenApiPath = "/api/v1/openapi.json";
+
+    private readonly RequestDelegate _next;
+    private readonly EnvSettings _env;
+    private readonly IOAuthTokenService _tokens;
+    private readonly IOAuthStore _store;
+    private readonly IMemoryCache _cache;
+    private readonly QueryApiLimits _limits;
+    private readonly JsonWebTokenHandler _handler = new() { MapInboundClaims = false };
+
+    public QueryApiGate(RequestDelegate next, EnvSettings env, IOAuthTokenService tokens, IOAuthStore store, IMemoryCache cache, QueryApiLimits limits)
+    {
+        _next = next;
+        _env = env;
+        _tokens = tokens;
+        _store = store;
+        _cache = cache;
+        _limits = limits;
+    }
+
+    // /mcp is one endpoint. Anything below it is not a route and answers 404 like any
+    // other unmapped protocol path.
+    public static bool Covers(PathString path)
+        => path.StartsWithSegments("/api/v1") || path.Equals("/mcp", StringComparison.OrdinalIgnoreCase) || path.Equals("/mcp/", StringComparison.OrdinalIgnoreCase);
+
+    public static string GrantCacheKey(string grantId) => $"query-api-grant:{grantId}";
+
+    public async Task Invoke(HttpContext context)
+    {
+        if (!_env.QueryApiEnabled)
+        {
+            context.Response.StatusCode = 404;
+            return;
+        }
+
+        if (context.Request.Path.Equals(OpenApiPath, StringComparison.OrdinalIgnoreCase))
+        {
+            await _next(context);
+            return;
+        }
+
+        // Tokens are read from the Authorization header and from nowhere else
+        if (!AuthenticationHeaderValue.TryParse(context.Request.Headers.Authorization, out var header)
+            || !string.Equals(header.Scheme, "Bearer", StringComparison.OrdinalIgnoreCase)
+            || string.IsNullOrEmpty(header.Parameter))
+        {
+            await Challenge(context, invalidToken: false);
+            return;
+        }
+
+        var grant = await Authenticate(header.Parameter, context);
+        if (grant is null)
+        {
+            await Challenge(context, invalidToken: true);
+            return;
+        }
+
+        // A grant can be older than the list of allowed accounts, or than a removal from it
+        if (!_env.IsQueryApiEnabledFor(grant.SubjectEmail))
+        {
+            context.Response.StatusCode = 403;
+            await WriteError(context, "not_available", RequiresQueryApiAttribute.NotAvailableMessage);
+            return;
+        }
+
+        var mcp = await ReadMcpMessage(context);
+
+        var withinLimit = mcp.IsProtocol
+            ? _limits.TryCountProtocolRequest(grant.Id, out var retryAfter)
+            : _limits.TryCountRequest(grant.Id, out retryAfter);
+
+        if (!withinLimit)
+        {
+            await TooManyRequests(context, retryAfter, $"Rate limit of {QueryApiLimits.RequestsPerMinute} requests per minute exceeded.");
+            return;
+        }
+
+        // An MCP tool call for which the token lacks the scope is answered at the HTTP level,
+        // with the challenge that tells the client which scope to ask for. Returning a tool
+        // error instead would leave the client with no way to start a step-up authorization.
+        // ChatGPT is the exception: it reads the challenge from the tool error (McpTools.Result),
+        // so its call goes on to the query layer, which refuses it for the same reason.
+        var missingScope = mcp.Tool is not null && McpTools.RequiredScopes.TryGetValue(mcp.Tool, out var scope) && !grant.HasScope(scope) ? scope : null;
+        if (missingScope is not null && grant.ClientId != OAuthClients.ChatGptClientId)
+        {
+            context.Response.StatusCode = 403;
+            context.Response.Headers.WWWAuthenticate = ChallengeHeader(_env, "insufficient_scope", missingScope);
+            await WriteError(context, "insufficient_scope", $"This connection does not have the {missingScope} permission.");
+            return;
+        }
+
+        context.SetApiPrincipal(new QueryApiPrincipal(grant));
+        await _next(context);
+    }
+
+    /// <summary>What an MCP request is: a tool call, by name, or a protocol message that runs no query.</summary>
+    public readonly record struct McpMessage(bool IsProtocol, string? Tool);
+
+    /// <summary>
+    /// Classifies a parsed JSON-RPC message. Only a single message that names a method other
+    /// than tools/call is a protocol message. Anything else, a batch included, counts as a query.
+    /// </summary>
+    public static McpMessage ClassifyMcpMessage(JsonElement root)
+    {
+        if (root.ValueKind != JsonValueKind.Object)
+            return default;
+
+        // A response or a notification acknowledgement from the client carries no method
+        if (!root.TryGetProperty("method", out var method) || method.ValueKind != JsonValueKind.String)
+            return new McpMessage(true, null);
+
+        if (method.GetString() != "tools/call")
+            return new McpMessage(true, null);
+
+        return root.TryGetProperty("params", out var parameters) && parameters.ValueKind == JsonValueKind.Object
+            && parameters.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String
+            ? new McpMessage(false, name.GetString())
+            : default;
+    }
+
+    // When in doubt a request counts as a query: the default value is "not protocol, no tool"
+    private static async Task<McpMessage> ReadMcpMessage(HttpContext context)
+    {
+        var request = context.Request;
+        if (!request.Path.StartsWithSegments("/mcp"))
+            return default;
+
+        // The event stream and the session teardown
+        if (HttpMethods.IsGet(request.Method) || HttpMethods.IsDelete(request.Method))
+            return new McpMessage(true, null);
+
+        if (!HttpMethods.IsPost(request.Method) || request.ContentLength is null or > 64 * 1024)
+            return default;
+
+        request.EnableBuffering();
+        try
+        {
+            using var document = await JsonDocument.ParseAsync(request.Body, cancellationToken: context.RequestAborted);
+            return ClassifyMcpMessage(document.RootElement);
+        }
+        catch (JsonException)
+        {
+            return default;
+        }
+        finally
+        {
+            request.Body.Position = 0;
+        }
+    }
+
+    // Every failure here looks the same from outside: 401, no reason
+    private async Task<OAuthGrant?> Authenticate(string token, HttpContext context)
+    {
+        if (token.Length > 4096)
+            return null;
+
+        var result = await _handler.ValidateTokenAsync(token, _tokens.AccessTokenValidationParameters);
+        if (!result.IsValid || result.SecurityToken is not JsonWebToken jwt)
+            return null;
+
+        if (!jwt.Audiences.Any(aud => OAuthResource.AudienceAllowsPath(aud, _env.Origin, context.Request.Path)))
+            return null;
+
+        if (!jwt.TryGetClaim("grant_id", out var grantIdClaim) || string.IsNullOrEmpty(grantIdClaim.Value))
+            return null;
+
+        var grantId = grantIdClaim.Value;
+        var cacheKey = GrantCacheKey(grantId);
+        if (!_cache.TryGetValue<OAuthGrant>(cacheKey, out var grant) || grant is null)
+        {
+            grant = await _store.TouchGrant(grantId, context.RequestAborted);
+            if (grant is null)
+                return null;
+
+            _cache.Set(cacheKey, grant, TimeSpan.FromSeconds(60));
+
+            // Picks up a slow-down that another instance started. Only on a fresh load and
+            // only when none is running here: the cached count outlives its window, and
+            // applying it on every request would keep pushing the end of the slow-down back.
+            // QueryApiService is what turns requests away while it lasts.
+            if (grant.SubjectDenied >= QueryApiLimits.DeniedSlowDownThreshold && !_limits.IsSlowed(grant.DenialSubject, out _))
+                _limits.SlowDown(grant.DenialSubject);
+        }
+
+        // A token that names a different subject or client than its grant was not issued
+        // for this grant. Scopes are deliberately not compared: after a re-consent an older
+        // token keeps working, with whatever the row says now.
+        var subject = grant.IsService ? grant.Id : grant.SubjectId;
+        if (jwt.Subject != subject)
+            return null;
+
+        if (!jwt.TryGetClaim("client_id", out var clientIdClaim) || clientIdClaim.Value != grant.ClientId)
+            return null;
+
+        // A service client's token dies with the secret it was issued for: someone who
+        // rotates a secret believes it leaked, and a token minted with it leaked too.
+        if (grant.IsService)
+        {
+            if (grant.SecretHash is null
+                || !jwt.TryGetClaim(IOAuthTokenService.SecretVersionClaim, out var versionClaim)
+                || versionClaim.Value != OAuthCrypto.SecretVersion(grant.SecretHash))
+                return null;
+        }
+
+        return grant;
+    }
+
+    public static string ChallengeHeader(EnvSettings env, string? error = null, string scope = OAuthScopes.StatsRead)
+    {
+        var value = $"Bearer resource_metadata=\"{env.Origin}/.well-known/oauth-protected-resource\", scope=\"{scope}\"";
+        return error is null ? value : $"{value}, error=\"{error}\"";
+    }
+
+    private Task Challenge(HttpContext context, bool invalidToken)
+    {
+        context.Response.StatusCode = 401;
+        context.Response.Headers.WWWAuthenticate = ChallengeHeader(_env, invalidToken ? "invalid_token" : null);
+        context.Response.Headers.CacheControl = "no-store";
+        return WriteError(context, "unauthorized", "A valid access token is required.");
+    }
+
+    private static Task TooManyRequests(HttpContext context, int retryAfterSeconds, string message)
+    {
+        context.Response.StatusCode = 429;
+        context.Response.Headers.RetryAfter = retryAfterSeconds.ToString();
+        return WriteError(context, "rate_limited", message);
+    }
+
+    private static Task WriteError(HttpContext context, string code, string message)
+    {
+        context.Response.ContentType = "application/json";
+        return context.Response.WriteAsync(JsonSerializer.Serialize(new { error = code, message }));
+    }
+}
