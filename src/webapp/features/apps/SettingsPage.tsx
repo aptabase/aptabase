@@ -2,7 +2,7 @@ import { LoadingState } from "@components/LoadingState";
 import { Page, PageHeading } from "@components/Page";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@components/Tabs";
 import { useCurrentApp } from "@features/apps";
-import { Navigate } from "react-router-dom";
+import { Navigate, useSearchParams } from "react-router-dom";
 import { ApiAccess } from "./ApiAccess";
 import { AppSharing } from "./AppSharing";
 import { DangerZone } from "./DangerZone";
@@ -14,6 +14,11 @@ Component.displayName = "SettingsPage";
 export function Component() {
   const app = useCurrentApp();
   const isOwner = !!app?.hasOwnership;
+
+  // ?tab=api-access&section=agents links straight to a section of the API access tab
+  const [params] = useSearchParams();
+  const openApiAccess = params.get("tab") === "api-access";
+  const section = params.get("section");
 
   // Both resolve to null when the query API is switched off on the server
   const usage = useAppApiUsage(app?.id);
@@ -36,18 +41,21 @@ export function Component() {
             <TabsTrigger value="api-access">API access</TabsTrigger>
           </TabsList>
           <TabsContent value="api-access">
-            <ApiAccess app={app} canManageCredentials={false} />
+            <ApiAccess app={app} canManageCredentials={false} section={section} />
           </TabsContent>
         </Tabs>
       </Page>
     );
   }
 
+  // The linked section exists only once both have answered
+  if (openApiAccess && (usage.isLoading || clients.isLoading)) return <LoadingState />;
+
   return (
     <Page title={`${app.name} - Settings`}>
       <PageHeading title="Settings" subtitle="Manage your app settings" />
 
-      <Tabs defaultValue="general" className="mt-8">
+      <Tabs defaultValue={openApiAccess && usage.data ? "api-access" : "general"} className="mt-8">
         <TabsList>
           <TabsTrigger value="general">General</TabsTrigger>
           <TabsTrigger value="sharing">Sharing</TabsTrigger>
@@ -63,7 +71,7 @@ export function Component() {
         </TabsContent>
         {usage.data && (
           <TabsContent value="api-access">
-            <ApiAccess app={app} canManageCredentials={!!clients.data} />
+            <ApiAccess app={app} canManageCredentials={!!clients.data} section={section} />
           </TabsContent>
         )}
         <TabsContent value="ownership">
