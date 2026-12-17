@@ -12,13 +12,15 @@ type Props = {
   app: Application;
   // Credentials for scripts are created by the app owner only
   canManageCredentials: boolean;
+  // Which section to open first, from the address of the page. Usage when it is not a known one.
+  section?: string | null;
 };
 
 // Everything about reading this app's data from outside the dashboard: an AI agent that a
 // person signs in to, a script that holds its own credentials, and what both have used.
 export function ApiAccess(props: Props) {
   return (
-    <ToggleGroup defaultValue="usage">
+    <ToggleGroup defaultValue={props.section === "agents" || props.section === "scripts" ? props.section : "usage"}>
       <ToggleGroupList aria-label="API access sections">
         <ToggleGroupTrigger value="usage">Usage</ToggleGroupTrigger>
         <ToggleGroupTrigger value="agents">AI agents</ToggleGroupTrigger>
