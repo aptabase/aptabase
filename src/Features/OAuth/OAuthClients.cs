@@ -43,7 +43,9 @@ public static class OAuthClients
     private static readonly HashSet<string> VerifiedMetadataUrls = new(StringComparer.Ordinal)
     {
         "https://claude.ai/oauth/claude-code-client-metadata",
+        "https://claude.ai/oauth/mcp-oauth-client-metadata",
         ChatGptClientId,
+        "https://chatgpt.com/oauth/codex/client.json",
     };
 
     public static ResolvedClient? FindBuiltIn(string clientId)

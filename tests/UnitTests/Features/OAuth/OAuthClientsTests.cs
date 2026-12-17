@@ -256,4 +256,17 @@ public class OAuthClientsTests
         OAuthCrypto.IsValidCodeChallenge("short").Should().BeFalse();
         OAuthCrypto.IsValidCodeVerifier("has spaces in it and is long enough to pass length ...").Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("https://claude.ai/oauth/claude-code-client-metadata", true)]
+    [InlineData("https://claude.ai/oauth/mcp-oauth-client-metadata", true)]
+    [InlineData("https://chatgpt.com/oauth/client.json", true)]
+    [InlineData("https://chatgpt.com/oauth/codex/client.json", true)]
+    [InlineData("https://chatgpt.com/oauth/codex/client.json?x=1", false)]
+    [InlineData("https://chatgpt.com/oauth/other/client.json", false)]
+    [InlineData("https://chatgpt.com.example/oauth/codex/client.json", false)]
+    public void Only_exact_known_documents_are_verified(string clientId, bool verified)
+    {
+        OAuthClients.IsVerifiedMetadataUrl(clientId).Should().Be(verified);
+    }
 }
