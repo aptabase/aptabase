@@ -57,6 +57,45 @@ public class LemonSqueezyWebhookTests
         }
     }
 
+    // Each step is a status and plan LemonSqueezy reports; the lock is put back before the last one
+    [Theory]
+    [InlineData("active", Plan200k, "active", Plan200k, 'O', 'O')]    // renewal, card update
+    [InlineData("cancelled", Plan200k, "active", Plan200k, 'O', 'O')] // cancelled, then resumed
+    [InlineData("active", Plan200k, "active", Plan2M, 'O', null)]     // upgrade
+    [InlineData("active", Plan2M, "active", Plan200k, 'O', 'O')]      // downgrade
+    [InlineData("active", Plan2M, "active", Plan200k, 'T', null)]
+    [InlineData("past_due", Plan2M, "active", Plan2M, 'O', null)]     // failed payment went through
+    [InlineData("cancelled", Plan200k, "active", Plan200k, 'T', null)] // a trial lock always goes
+    public async Task An_overuse_lock_needs_more_than_an_active_subscription(string before, int planBefore, string after, int planAfter, char lockReason, char? expectedLock)
+    {
+        var me = await _fixture.UserB.Get("/api/_auth/me");
+        var user = await me.Content.ReadFromJsonAsync<UserAccount>();
+        var subId = Random.Shared.NextInt64(1_000_000, 9_000_000);
+
+        try
+        {
+            (await PostEvent("subscription_updated", subId, planBefore, before, CustomData(user!.Id))).StatusCode.Should().Be(HttpStatusCode.OK);
+            await SetLock(user.Id, lockReason);
+            using var cn = _fixture.GetService<IDbContext>().Connection;
+            await cn.ExecuteAsync("UPDATE users SET last_overuse_at = now() WHERE id = @id", new { id = user.Id });
+
+            (await PostEvent("subscription_updated", subId, planAfter, after, CustomData(user.Id))).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            (await GetLock(user.Id)).Should().Be(expectedLock);
+            (await StoredVariant(subId)).Should().Be(planAfter);
+
+            // Only a larger plan wipes the overuse history
+            (await cn.QuerySingleAsync<bool>("SELECT last_overuse_at IS NULL FROM users WHERE id = @id", new { id = user.Id })).Should().Be(planAfter > planBefore);
+        }
+        finally
+        {
+            using var cn = _fixture.GetService<IDbContext>().Connection;
+            await cn.ExecuteAsync("DELETE FROM subscriptions WHERE id = @subId", new { subId = subId.ToString() });
+            await cn.ExecuteAsync("UPDATE users SET last_overuse_at = NULL WHERE id = @id", new { id = user!.Id });
+            await SetLock(user!.Id, null);
+        }
+    }
+
     // A plan switch in the customer portal arrives as subscription_plan_changed, and not
     // necessarily with the custom data the checkout attached.
     [Theory]

@@ -196,6 +196,42 @@ public class StripeBillingTests
         }
     }
 
+    [Theory]
+    [InlineData("active", FakeStripeClient.Plan200k, "active", FakeStripeClient.Plan200k, 'O', true)]     // renewal, card update
+    [InlineData("cancelled", FakeStripeClient.Plan200k, "active", FakeStripeClient.Plan200k, 'O', true)]  // cancelled, then resumed
+    [InlineData("active", FakeStripeClient.Plan200k, "active", FakeStripeClient.Plan2M, 'O', false)]      // upgrade
+    [InlineData("active", FakeStripeClient.Plan2M, "active", FakeStripeClient.Plan200k, 'O', true)]       // downgrade
+    [InlineData("active", FakeStripeClient.Plan2M, "active", FakeStripeClient.Plan200k, 'T', false)]
+    [InlineData("past_due", FakeStripeClient.Plan2M, "active", FakeStripeClient.Plan2M, 'O', false)]      // failed payment went through
+    [InlineData("cancelled", FakeStripeClient.Plan200k, "active", FakeStripeClient.Plan200k, 'T', false)] // a trial lock always goes
+    public async Task An_overuse_lock_needs_more_than_an_active_subscription(string before, long planBefore, string after, long planAfter, char lockReason, bool staysLocked)
+    {
+        var user = await CurrentUser();
+        var subId = NewSubscriptionId();
+
+        try
+        {
+            Stripe(subId, before, planBefore, user.Id, before == "cancelled" ? DateTime.UtcNow.AddDays(20) : null);
+            (await Notify("customer.subscription.updated", subId)).StatusCode.Should().Be(HttpStatusCode.OK);
+            await SetLock(user.Id, lockReason, 'H');
+            using var cn = _fixture.GetService<IDbContext>().Connection;
+            await cn.ExecuteAsync("UPDATE users SET last_overuse_at = now() WHERE id = @id", new { id = user.Id });
+
+            Stripe(subId, after, planAfter, user.Id);
+            (await Notify("customer.subscription.updated", subId)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            (await IsLocked(user.Id)).Should().Be(staysLocked);
+            (await Stored(subId))!.VariantId.Should().Be(planAfter);
+
+            // Only a larger plan wipes the overuse history
+            (await cn.QuerySingleAsync<bool>("SELECT last_overuse_at IS NULL FROM users WHERE id = @id", new { id = user.Id })).Should().Be(planAfter > planBefore);
+        }
+        finally
+        {
+            await Cleanup(user.Id, subId);
+        }
+    }
+
     private static string NewSubscriptionId() => $"sub_test_{Guid.NewGuid():N}";
 
     // What the fake Stripe returns for the subscription from now on
