@@ -66,6 +66,24 @@ public class QueryApiRulesTests
         Resolve(new StatsRequest { Period = period }).Window!.Granularity.Should().Be(expected);
     }
 
+    // The daily pipes treat a start in the middle of a day differently: some count that whole
+    // day, some leave it out. A start at midnight is the only one they all read the same way.
+    [Theory]
+    [InlineData("7d", 7)]
+    [InlineData("14d", 14)]
+    [InlineData("30d", 30)]
+    [InlineData("90d", 90)]
+    [InlineData("180d", 180)]
+    [InlineData("365d", 365)]
+    public void A_preset_in_days_is_that_many_whole_days_ending_today(string period, int days)
+    {
+        var window = Resolve(new StatsRequest { Period = period }).Window!;
+
+        window.To.Should().Be(new DateTime(2026, 11, 14, 23, 59, 59, DateTimeKind.Utc));
+        window.From.Should().Be(new DateTime(2026, 11, 14, 0, 0, 0, DateTimeKind.Utc).AddDays(-(days - 1)));
+        window.From!.Value.TimeOfDay.Should().Be(TimeSpan.Zero);
+    }
+
     [Fact]
     public void Last_month_is_the_previous_calendar_month()
     {
