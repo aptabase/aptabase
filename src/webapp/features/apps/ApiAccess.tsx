@@ -45,11 +45,6 @@ export function ApiAccess(props: Props) {
 // an app's settings and on the account's API access page.
 export function AgentSetup() {
   const mcpUrl = `${window.location.origin}/mcp`;
-  const cursorConfig = JSON.stringify(
-    { mcpServers: { aptabase: { url: mcpUrl, auth: { CLIENT_ID: "cursor" } } } },
-    null,
-    2,
-  );
 
   return (
     <div className="space-y-8 max-w-[40rem]">
@@ -63,16 +58,19 @@ export function AgentSetup() {
       <div className="space-y-4">
         <h3 className="text-lg font-medium">Add it to your agent</h3>
         <Snippet label="Claude Code: run in a terminal" value={`claude mcp add --transport http aptabase ${mcpUrl}`} />
-        <Snippet label="Cursor: add to mcp.json" value={cursorConfig} />
         <div>
           <p className="text-xs text-muted-foreground">Claude desktop and web apps</p>
           <p className="text-sm">Settings, Connectors, Add custom connector, then paste the MCP server URL.</p>
         </div>
         <div>
-          <p className="text-xs text-muted-foreground">ChatGPT on the web</p>
+          <p className="text-xs text-muted-foreground">ChatGPT</p>
           <p className="text-sm">
             Plugins, the plus button, Add custom MCP server, then paste the MCP server URL and choose OAuth.
           </p>
+        </div>
+        <div>
+          <p className="text-xs text-muted-foreground">Cursor</p>
+          <p className="text-sm">Add the MCP server URL to mcp.json, with CLIENT_ID set to cursor under auth.</p>
         </div>
       </div>
 
