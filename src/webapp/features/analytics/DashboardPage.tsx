@@ -22,6 +22,7 @@ import { AppShareInfo } from "./dashboard/AppShareInfo";
 import { CountryWidget } from "./dashboard/CountryWidget";
 import { EventWidget } from "./dashboard/EventWidget";
 import { OSWidget } from "./dashboard/OSWidget";
+import { QueryApiBanner } from "./dashboard/QueryApiBanner";
 import { OnboardingDashboard } from "./dashboard/OnboardingDashboard";
 import { TeaserDashboardContainer } from "./dashboard/TeaserDashboardContainer";
 import { VersionWidget } from "./dashboard/VersionWidget";
@@ -210,6 +211,7 @@ function AppDashboard({ app }: { app: Application }) {
     <Page title={app.name}>
       {buildMode === "debug" && <DebugModeBanner />}
       <div className="space-y-4">
+        <QueryApiBanner app={app} />
         <div className="flex justify-between items-center">
           <PageHeading title="Dashboard" aside={aside()} onClick={resetFilters} />
           <div className="flex items-end space-x-2">

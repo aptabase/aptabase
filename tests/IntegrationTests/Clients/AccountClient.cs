@@ -11,6 +11,9 @@ public class AccountClient
 
     public string Email { get; private set; } = "";
 
+    // The underlying client, with this account's session cookie
+    public HttpClient Http => _client;
+
     public AccountClient(HttpClient client)
     {
         _client = client;
@@ -67,6 +70,11 @@ public class AccountClient
     public async Task<T> GetJson<T>(string url)
     {
         return await _client.GetFromJsonAsync<T>(url) ?? throw new Exception($"Empty response from {url}");
+    }
+
+    public async Task<HttpResponseMessage> Post(string url)
+    {
+        return await _client.PostAsync(url, null);
     }
 
     public async Task<HttpResponseMessage> GetKeyMetrics(string appId, string period)

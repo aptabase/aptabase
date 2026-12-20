@@ -83,3 +83,43 @@
 ::-webkit-scrollbar-thumb:hover {
   @apply bg-muted-foreground;
 }
+
+/*
+  Usage bar: a native <progress> with its own look. The WebKit and Firefox fill
+  pseudo-elements must stay in separate rules, a grouped selector is dropped as invalid.
+*/
+.usage-bar {
+  --usage-bar-fill: theme(colors.primary.DEFAULT);
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  display: block;
+  inline-size: 100%;
+  block-size: 0.5rem;
+  border-radius: 0.25rem;
+  background: hsl(var(--accent));
+}
+
+.usage-bar[data-state="warning"] {
+  --usage-bar-fill: hsl(var(--warning));
+}
+
+.usage-bar[data-state="exhausted"] {
+  --usage-bar-fill: hsl(var(--destructive));
+}
+
+.usage-bar::-webkit-progress-bar {
+  background: transparent;
+}
+
+.usage-bar::-webkit-progress-value {
+  background: var(--usage-bar-fill);
+  border-radius: 0.25rem;
+  transition: inline-size 0.3s;
+}
+
+.usage-bar::-moz-progress-bar {
+  background: var(--usage-bar-fill);
+  border-radius: 0.25rem;
+  transition: inline-size 0.3s;
+}
