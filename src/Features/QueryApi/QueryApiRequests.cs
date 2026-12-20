@@ -246,6 +246,10 @@ public static class QueryApiValidation
     // The dashboard's presets, in UTC. Rolling presets are anchored to the last five-minute
     // mark, so the same question asked twice in a row is the same query and can be
     // answered from the cache.
+    //
+    // A preset counted in days is that many whole days, today included: it starts at midnight.
+    // The daily pipes do not agree on a start in the middle of a day, some count that whole
+    // day and some leave it out, so only a start at midnight gives every tool the same days.
     public static (DateTime? From, DateTime? To, GranularityEnum Granularity) ResolvePeriod(string period, DateTime utcNow)
     {
         var now = new DateTime(utcNow.Year, utcNow.Month, utcNow.Day, utcNow.Hour, utcNow.Minute / 5 * 5, 0, DateTimeKind.Utc);
@@ -259,14 +263,14 @@ public static class QueryApiValidation
             "48h" => (now.AddHours(-48), now, GranularityEnum.Hour),
             "today" => (startOfDay, now, GranularityEnum.Hour),
             "yesterday" => (startOfDay.AddDays(-1), startOfDay.AddSeconds(-1), GranularityEnum.Hour),
-            "7d" => (endOfDay.AddDays(-7), endOfDay, GranularityEnum.Day),
-            "14d" => (endOfDay.AddDays(-14), endOfDay, GranularityEnum.Day),
-            "30d" => (endOfDay.AddDays(-30), endOfDay, GranularityEnum.Day),
+            "7d" => (startOfDay.AddDays(-6), endOfDay, GranularityEnum.Day),
+            "14d" => (startOfDay.AddDays(-13), endOfDay, GranularityEnum.Day),
+            "30d" => (startOfDay.AddDays(-29), endOfDay, GranularityEnum.Day),
             "month" => (startOfMonth, endOfDay, GranularityEnum.Day),
             "last-month" => (startOfMonth.AddMonths(-1), startOfMonth.AddSeconds(-1), GranularityEnum.Day),
-            "90d" => (endOfDay.AddDays(-90), endOfDay, GranularityEnum.Day),
-            "180d" => (endOfDay.AddDays(-180), endOfDay, GranularityEnum.Month),
-            "365d" => (endOfDay.AddDays(-365), endOfDay, GranularityEnum.Month),
+            "90d" => (startOfDay.AddDays(-89), endOfDay, GranularityEnum.Day),
+            "180d" => (startOfDay.AddDays(-179), endOfDay, GranularityEnum.Month),
+            "365d" => (startOfDay.AddDays(-364), endOfDay, GranularityEnum.Month),
             _ => (null, null, GranularityEnum.Month),
         };
     }
