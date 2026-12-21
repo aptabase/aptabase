@@ -54,6 +54,7 @@ public class QueryApiService : IQueryApiService
     private readonly QueryApiLimits _limits;
     private readonly IMemoryCache _cache;
     private readonly QueryApiSlots _slots;
+    private readonly QueryApiUsageTracker _usage;
     private readonly ILogger _logger;
 
     public QueryApiService(
@@ -65,6 +66,7 @@ public class QueryApiService : IQueryApiService
         QueryApiLimits limits,
         QueryApiSlots slots,
         IMemoryCache cache,
+        QueryApiUsageTracker usage,
         ILogger<QueryApiService> logger)
     {
         _queryClient = queryClient ?? throw new ArgumentNullException(nameof(queryClient));
@@ -75,12 +77,20 @@ public class QueryApiService : IQueryApiService
         _limits = limits ?? throw new ArgumentNullException(nameof(limits));
         _slots = slots ?? throw new ArgumentNullException(nameof(slots));
         _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+        _usage = usage ?? throw new ArgumentNullException(nameof(usage));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
     // Starts from what the subject can read right now and narrows by the grant. The other
     // direction, trusting the stored list, would keep naming apps whose share was removed.
     public async Task<QueryApiResult> ListApps(QueryApiPrincipal principal, CancellationToken cancellationToken)
+    {
+        var result = await ListAppsCore(principal, cancellationToken);
+        _usage.Record(principal, "apps", result.Error?.Code ?? OutcomeOk, null);
+        return result;
+    }
+
+    private async Task<QueryApiResult> ListAppsCore(QueryApiPrincipal principal, CancellationToken cancellationToken)
     {
         if (!principal.HasScope(OAuthScopes.StatsRead))
             return QueryApiError.InsufficientScope(OAuthScopes.StatsRead);
@@ -353,6 +363,17 @@ public class QueryApiService : IQueryApiService
         }
     }
 
+    private const string OutcomeOk = "ok";
+    private const string OutcomeCached = "cached";
+    private const string OutcomeError = "error";
+
+    private sealed class RunTrace
+    {
+        public QueryApiTier? Tier { get; set; }
+        public bool Cached { get; set; }
+    }
+
+    // Counts the request for our usage analytics. One the caller gave up on is not counted.
     private async Task<QueryApiResult> Run(
         QueryApiPrincipal principal,
         string appId,
@@ -362,6 +383,33 @@ public class QueryApiService : IQueryApiService
         Func<QueryApiTier, Plan> plan,
         CancellationToken cancellationToken,
         Action<ReadableApp>? onAuthorized = null)
+    {
+        var trace = new RunTrace();
+        QueryApiResult result;
+        try
+        {
+            result = await RunCore(principal, appId, buildMode, scope, endpoint, plan, trace, cancellationToken, onAuthorized);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _usage.Record(principal, endpoint, OutcomeError, trace.Tier);
+            throw;
+        }
+
+        _usage.Record(principal, endpoint, result.Error?.Code ?? (trace.Cached ? OutcomeCached : OutcomeOk), trace.Tier);
+        return result;
+    }
+
+    private async Task<QueryApiResult> RunCore(
+        QueryApiPrincipal principal,
+        string appId,
+        string? buildMode,
+        string scope,
+        string endpoint,
+        Func<QueryApiTier, Plan> plan,
+        RunTrace trace,
+        CancellationToken cancellationToken,
+        Action<ReadableApp>? onAuthorized)
     {
         if (!principal.HasScope(scope))
             return QueryApiError.InsufficientScope(scope);
@@ -384,6 +432,7 @@ public class QueryApiService : IQueryApiService
 
         // 2. Validate and translate. Limits that vary by plan come from the app's owner
         var tier = await _tiers.ResolveAsync(app.OwnerId, cancellationToken);
+        trace.Tier = tier;
         var planned = plan(tier);
         if (planned.Error is not null)
             return planned.Error;
@@ -399,7 +448,10 @@ public class QueryApiService : IQueryApiService
         // checked against the allowance.
         var cacheKey = CacheKey(storedAppId, endpoint, planned.Args);
         if (_cache.TryGetValue<object>(cacheKey, out var cached) && cached is not null)
+        {
+            trace.Cached = true;
             return QueryApiResult.Ok(cached);
+        }
 
         // 4. Peak load is what moves our bill, so the wait for a slot comes before the
         // allowance: a request turned away here has cost its owner nothing

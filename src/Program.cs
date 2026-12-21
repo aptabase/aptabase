@@ -180,6 +180,8 @@ public partial class Program
         builder.Services.AddSingleton<IPiiSanitizer, PiiSanitizer>();
         builder.Services.AddHostedService<EventBackgroundWritter>();
         builder.Services.AddHostedService<ErrorBackgroundWritter>();
+        // After EventBackgroundWritter: it stops first and hands its last counts to the buffer
+        builder.Services.AddHostedService<QueryApiUsageReporter>();
         builder.Services.AddHostedService<PurgeDailySaltsCronJob>();
 
         if (appEnv.IsBillingEnabled)
