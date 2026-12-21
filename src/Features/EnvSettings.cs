@@ -141,6 +141,12 @@ public class EnvSettings
     // Variable Name: QUERY_API_MAX_CONCURRENT_QUERIES (default: 16)
     public int QueryApiMaxConcurrentQueries { get; private set; } = 16;
 
+    // App key of the Aptabase app that receives our own usage analytics for the query API
+    // (which clients call which endpoints, and how the requests end). Nothing is counted or
+    // sent when it is not set.
+    // Variable Name: QUERY_API_USAGE_APP_KEY
+    public string QueryApiUsageAppKey { get; private set; } = "";
+
     // scheme://host[:port] of BASE_URL. The OAuth issuer and the canonical resource identifier.
     public string Origin { get; private set; } = "";
 
@@ -168,6 +174,7 @@ public class EnvSettings
             OAuthConsentKey = DeriveKey(authSecret, "aptabase-oauth-consent-v1"),
             TinybirdQueryApiToken = Get("TINYBIRD_QUERY_API_TOKEN") is { Length: > 0 } apiToken ? apiToken : tinybirdToken,
             QueryApiMaxConcurrentQueries = maxConcurrentQueries > 0 ? maxConcurrentQueries : 16,
+            QueryApiUsageAppKey = Get("QUERY_API_USAGE_APP_KEY").Trim(),
             ConnectionString = GetOrNull("ConnectionStrings__postgresdb") ?? MustGet("DATABASE_URL"),
             ClickHouseConnectionString = GetOrNull("ConnectionStrings__clickhousedb") ?? Get("CLICKHOUSE_URL"),
             TinybirdBaseUrl = Get("TINYBIRD_BASE_URL"),

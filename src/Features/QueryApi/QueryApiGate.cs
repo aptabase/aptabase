@@ -13,6 +13,11 @@ namespace Aptabase.Features.QueryApi;
 /// </summary>
 public record QueryApiPrincipal(OAuthGrant Grant)
 {
+    public const string TransportRest = "rest";
+    public const string TransportMcp = "mcp";
+
+    public string Transport { get; init; } = TransportRest;
+
     public string GrantId => Grant.Id;
     public string SubjectId => Grant.SubjectId;
     public bool HasScope(string scope) => Grant.HasScope(scope);
@@ -192,7 +197,10 @@ public class QueryApiGate
             return;
         }
 
-        context.SetApiPrincipal(new QueryApiPrincipal(grant));
+        context.SetApiPrincipal(new QueryApiPrincipal(grant)
+        {
+            Transport = context.Request.Path.StartsWithSegments("/mcp") ? QueryApiPrincipal.TransportMcp : QueryApiPrincipal.TransportRest,
+        });
         await _next(context);
     }
 

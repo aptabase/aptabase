@@ -17,6 +17,8 @@ public static class QueryApiExtensions
         services.AddSingleton<IQueryApiAccess, QueryApiAccess>();
         services.AddSingleton<IQueryApiTiers, QueryApiTiers>();
         services.AddSingleton<IQueryApiMetering, QueryApiMetering>();
+        services.AddSingleton(provider => QueryApiUsageOptions.From(provider.GetRequiredService<EnvSettings>()));
+        services.AddSingleton<QueryApiUsageTracker>();
         services.AddSingleton<IQueryApiService, QueryApiService>();
 
         // Stateless Streamable HTTP: no session affinity, so it works behind a load balancer

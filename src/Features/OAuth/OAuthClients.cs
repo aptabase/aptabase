@@ -53,6 +53,19 @@ public static class OAuthClients
 
     public static bool IsVerifiedMetadataUrl(string clientId) => VerifiedMetadataUrls.Contains(clientId);
 
+    // What we call the clients we know in our own usage analytics. Keyed by client id, so
+    // the label is ours and never the name a client gives itself in its metadata document.
+    private static readonly Dictionary<string, string> KnownNames = new(StringComparer.Ordinal)
+    {
+        ["cursor"] = "Cursor",
+        ["https://claude.ai/oauth/claude-code-client-metadata"] = "Claude Code",
+        ["https://claude.ai/oauth/mcp-oauth-client-metadata"] = "Claude",
+        [ChatGptClientId] = "ChatGPT",
+        ["https://chatgpt.com/oauth/codex/client.json"] = "Codex",
+    };
+
+    public static string? KnownName(string clientId) => KnownNames.GetValueOrDefault(clientId);
+
     /// <summary>
     /// A metadata document client id is an HTTPS URL with a path, and nothing that could
     /// make two spellings of it mean different documents.
