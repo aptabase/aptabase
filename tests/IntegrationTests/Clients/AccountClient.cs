@@ -30,6 +30,15 @@ public class AccountClient
         response.StatusCode.Should().Be(HttpStatusCode.Redirect);
     }
 
+    // Opens a registration link that was not requested through the API. Sign-ups are rate
+    // limited per address, which all tests share, so only a few of them can go through it.
+    public async Task CreateAccountWithToken(string email, string token)
+    {
+        Email = email.ToLower();
+        var response = await _client.GetAsync($"/api/_auth/continue?token={token}");
+        response.StatusCode.Should().Be(HttpStatusCode.Redirect);
+    }
+
     public async Task<Application> CreateApp(string name)
     {
         var response = await _client.PostAsJsonAsync("/api/_apps", new { name });

@@ -85,6 +85,10 @@ const router = createBrowserRouter([
         lazy: () => import("./features/billing/BillingPage"),
       },
       {
+        path: "/passkeys",
+        lazy: () => import("./features/auth/PasskeysPage"),
+      },
+      {
         path: "/connected-apps",
         lazy: () => import("./features/oauth/ConnectedAppsPage"),
       },
