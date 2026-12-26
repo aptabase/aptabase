@@ -45,6 +45,7 @@ public class AuthController : Controller
     }
 
     [HttpPost("/api/_auth/signin")]
+    [EnableRateLimiting("SignIn")]
     public async Task<IActionResult> SignIn([FromBody] SignInBodyRequest body, CancellationToken cancellationToken)
     {
         var found = await _authService.SendSignInEmailAsync(body.Email.Trim(), cancellationToken);

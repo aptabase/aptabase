@@ -174,9 +174,12 @@ See `src/Properties/launchSettings.example.json` for development defaults.
 
 The application uses ASP.NET Core rate limiting with policies:
 - `SignUp` - 4 requests per hour per IP
+- `SignIn` - 4 requests per hour per IP
 - `Stats` - 1000 requests per hour per IP
 - `EventIngestion` - 20 requests per second per IP
 - `FeatureFlags` - 10 requests per second per IP
+
+Login and registration emails are also limited to 3 per 15 minutes per recipient (`LoginEmailGuard`), and `SIGNIN_EMAIL_DISABLED_FOR` turns them off for specific addresses.
 
 ### Background Jobs
 

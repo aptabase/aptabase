@@ -17,16 +17,19 @@ export async function getOAuthProviders(): Promise<OAuthProviders> {
   return await api.get<OAuthProviders>("/_auth/providers");
 }
 
-export async function requestSignInLink(email: string): Promise<boolean> {
+export type SignInLinkResult = "success" | "notfound" | "ratelimited";
+
+export async function requestSignInLink(email: string): Promise<SignInLinkResult> {
   const [status, response] = await api.fetch("POST", "/_auth/signin", {
     email,
   });
 
-  if (status === 404) return false;
-  if (status === 200) return true;
+  if (status === 404) return "notfound";
+  if (status === 429) return "ratelimited";
+  if (status === 200) return "success";
 
   await api.handleError(status, response);
-  return false;
+  return "notfound";
 }
 
 export async function requestRegisterLink(name: string, email: string): Promise<void> {

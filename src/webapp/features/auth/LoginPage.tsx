@@ -1,4 +1,4 @@
-import { requestSignInLink, useOAuthProviders } from "@features/auth";
+import { SignInLinkResult, requestSignInLink, useOAuthProviders } from "@features/auth";
 import { Page } from "@components/Page";
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -11,7 +11,7 @@ import { Logo } from "./Logo";
 import { Button } from "@components/Button";
 import { TextInput } from "@components/TextInput";
 
-type FormStatus = "idle" | "loading" | "success" | "notfound";
+type FormStatus = "idle" | "loading" | SignInLinkResult;
 
 type StatusMessageProps = {
   status: FormStatus;
@@ -39,6 +39,10 @@ const StatusMessage = (props: StatusMessageProps) => {
         <SignUpMessage />
       </>
     );
+  }
+
+  if (props.status === "ratelimited") {
+    return <span className="text-destructive">Too many login attempts. Please try again later.</span>;
   }
 
   return <SignUpMessage />;
@@ -79,8 +83,7 @@ export function Component() {
     event.preventDefault();
     setStatus("loading");
 
-    const found = await requestSignInLink(email);
-    setStatus(found ? "success" : "notfound");
+    setStatus(await requestSignInLink(email));
   };
 
   return (

@@ -30,6 +30,7 @@ public class AuthService : IAuthService
     private readonly IAuthTokenManager _tokenManager;
     private readonly EnvSettings _env;
     private readonly IEmailClient _emailClient;
+    private readonly ILoginEmailGuard _loginEmailGuard;
     private readonly IHttpContextAccessor _httpContextAccessor;
 
     public AuthService(
@@ -38,6 +39,7 @@ public class AuthService : IAuthService
         EnvSettings env,
         IHttpContextAccessor httpContextAccessor,
         IEmailClient emailClient,
+        ILoginEmailGuard loginEmailGuard,
         IAuthTokenManager tokenManager)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -45,6 +47,7 @@ public class AuthService : IAuthService
         _env = env ?? throw new ArgumentNullException(nameof(env));
         _tokenManager = tokenManager ?? throw new ArgumentNullException(nameof(tokenManager));
         _emailClient = emailClient ?? throw new ArgumentNullException(nameof(emailClient));
+        _loginEmailGuard = loginEmailGuard ?? throw new ArgumentNullException(nameof(loginEmailGuard));
         _db = db ?? throw new ArgumentNullException(nameof(db)); ;
     }
 
@@ -53,6 +56,10 @@ public class AuthService : IAuthService
         var user = await FindUserByEmailAsync(email, cancellationToken);
         if (user != null)
         {
+            // Reported as sent, so the caller can not tell that the address is protected
+            if (!_loginEmailGuard.TryAcquire(email))
+                return true;
+
             var token = _tokenManager.CreateAuthToken(AuthTokenType.SignIn, user.Name, user.Email);
             await _emailClient.SendEmailAsync(email, "Log in to Aptabase", "SignIn", new()
             {
@@ -74,6 +81,9 @@ public class AuthService : IAuthService
             await SendSignInEmailAsync(email, cancellationToken);
             return;
         }
+
+        if (!_loginEmailGuard.TryAcquire(email))
+            return;
 
         var token = _tokenManager.CreateAuthToken(AuthTokenType.Register, name, email);
 
