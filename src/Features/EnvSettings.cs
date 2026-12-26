@@ -59,6 +59,13 @@ public class EnvSettings
     // Variable Name: SMTP_FROM_ADDRESS
     public string SmtpFromAddress { get; private set; } = "";
 
+    // Addresses that get no login or registration links, separated by ; or ,
+    // Used to stop a flood aimed at one inbox. GitHub and Google login keep working for them.
+    // Variable Name: SIGNIN_EMAIL_DISABLED_FOR
+    public IReadOnlySet<string> SignInEmailDisabledFor { get; private set; } = new HashSet<string>();
+
+    public bool IsLoginEmailDisabledFor(string email) => SignInEmailDisabledFor.Contains(email.Trim());
+
     // OAuth will be enabled if at least one pair is configured.
     // Set this callback: https://YOUR_BASE_URL/api/_auth/github/callback
 
@@ -191,6 +198,7 @@ public class EnvSettings
             SmtpUsername = Get("SMTP_USERNAME"),
             SmtpPassword = Get("SMTP_PASSWORD"),
             SmtpFromAddress = Get("SMTP_FROM_ADDRESS"),
+            SignInEmailDisabledFor = ParseEmailList(Get("SIGNIN_EMAIL_DISABLED_FOR")),
             MailCatcherConnectionString = GetOrNull("ConnectionStrings__mailcatcher"),
 
             OAuthGitHubClientId = Get("OAUTH_GITHUB_CLIENT_ID"),

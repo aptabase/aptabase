@@ -130,6 +130,17 @@ public partial class Program
                 })
             );
 
+            // Higher than SignUp: an office or a VPN shares one IP
+            c.AddPolicy("SignIn", httpContext => RateLimitPartition.GetFixedWindowLimiter(
+                httpContext.ResolveClientIpAddress(),
+                partition => new FixedWindowRateLimiterOptions
+                {
+                    AutoReplenishment = true,
+                    PermitLimit = 10,
+                    Window = TimeSpan.FromHours(1)
+                })
+            );
+
             c.AddPolicy("Stats", httpContext => RateLimitPartition.GetFixedWindowLimiter(
                 httpContext.ResolveClientIpAddress(),
                 partition => new FixedWindowRateLimiterOptions
@@ -164,6 +175,7 @@ public partial class Program
         builder.Services.AddSingleton(appEnv);
         builder.Services.AddHealthChecks();
         builder.Services.AddScoped<IAuthService, AuthService>();
+        builder.Services.AddSingleton<ILoginEmailGuard, LoginEmailGuard>();
         builder.Services.AddSingleton<ICache, DatabaseCache>();
         builder.Services.AddSingleton<IAppQueries, AppQueries>();
         builder.Services.AddSingleton<IBillingQueries, BillingQueries>();

@@ -51,6 +51,7 @@ public class CustomWebApplicationFactory<TProgram>
         Environment.SetEnvironmentVariable("STRIPE_SECRET_KEY", "sk_test_integration_tests");
         Environment.SetEnvironmentVariable("STRIPE_WEBHOOK_SECRET", FakeStripeClient.WebhookSecret);
         Environment.SetEnvironmentVariable("QUERY_API_ENABLED", "true");
+        Environment.SetEnvironmentVariable("SIGNIN_EMAIL_DISABLED_FOR", LoginEmailTests.DisabledEmail);
 
         builder.ConfigureTestServices(services =>
         {
