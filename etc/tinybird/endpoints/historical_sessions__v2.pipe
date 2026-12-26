@@ -1,0 +1,50 @@
+TOKEN "aptabase-api" READ
+
+NODE endpoint
+SQL >
+
+%
+{% set sort_column = 'StartedAt' %}
+{% if defined(sort_by) and sort_by == 'Duration' %}{% set sort_column = 'Duration' %}{% end %}
+{% if defined(sort_by) and sort_by == 'Events' %}{% set sort_column = 'EventsCount' %}{% end %}
+SELECT
+    session_id as Id,
+    min(min_timestamp) as StartedAt,
+    max(max_timestamp) - min(min_timestamp) as Duration,
+    countMerge(events_count) as EventsCount,
+    any(app_version) as AppVersion,
+    any(country_code) as CountryCode,
+    any(region_name) as RegionName,
+    any(os_name) as OsName,
+    any(os_version) as OsVersion
+FROM sessions_live_v3_mv
+WHERE app_id = {{String(app_id)}}
+{% if defined(event_name) %} AND event_name = {{String(event_name)}} {% end %}
+{% if defined(country_code) %} AND country_code = {{String(country_code)}} {% end %}
+{% if defined(os_name) %} AND os_name = {{String(os_name)}} {% end %}
+{% if defined(app_version) %} AND app_version = {{String(app_version)}} {% end %}
+GROUP BY session_id
+HAVING 1 = 1
+{% if defined(date_from) %}
+AND (StartedAt > {{String(date_from)}} OR (StartedAt = {{String(date_from)}} AND Id > {{String(session_id)}}))
+{% end %}
+{% if defined(date_to) %}
+AND (StartedAt < {{String(date_to)}} OR (StartedAt = {{String(date_to)}} AND Id < {{String(session_id)}}))
+{% end %}
+{% if defined(sort_value_from) %}
+AND ({{column(sort_column)}} > {{UInt64(sort_value_from)}} OR ({{column(sort_column)}} = {{UInt64(sort_value_from)}} AND Id > {{String(session_id)}}))
+{% end %}
+{% if defined(sort_value_to) %}
+AND ({{column(sort_column)}} < {{UInt64(sort_value_to)}} OR ({{column(sort_column)}} = {{UInt64(sort_value_to)}} AND Id < {{String(session_id)}}))
+{% end %}
+{% if defined(sort_direction) and sort_direction == 'Asc' %}
+ORDER BY {{column(sort_column)}} ASC, Id ASC
+{% else %}
+ORDER BY {{column(sort_column)}} DESC, Id DESC
+{% end %}
+LIMIT 10
+
+
+TYPE endpoint
+
+
