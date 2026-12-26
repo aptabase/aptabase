@@ -157,6 +157,19 @@ public class EnvSettings
     // scheme://host[:port] of BASE_URL. The OAuth issuer and the canonical resource identifier.
     public string Origin { get; private set; } = "";
 
+    // The one request header that carries the client's address, set by the proxy in front of
+    // the app. Every other header is ignored, since a caller can send any of them. It must be
+    // a header the proxy always overwrites. Behind BunnyCDN that is X-Real-IP:
+    // https://bunny.net/docs/cdn/request-headers-to-origin.md
+    // When not set, the address comes from whichever known header the request has.
+    // Variable Name: TRUSTED_CLIENT_IP_HEADER
+    public string TrustedClientIpHeader { get; private set; } = "";
+
+    // Only for a header that lists several addresses, like X-Forwarded-For: how many proxies
+    // append to it. The address is taken that many entries from the end.
+    // Variable Name: TRUSTED_PROXY_COUNT (default: 1)
+    public int TrustedProxyCount { get; private set; } = 1;
+
     public static EnvSettings Load()
     {
         var isDevelopment = Environment.GetEnvironmentVariable("ASPNETCORE_ENVIRONMENT") == "Development";
@@ -209,6 +222,8 @@ public class EnvSettings
             // On the container, the etc directory is mounted at ./etc
             // But during development, it's at ../etc
             EtcDirectoryPath = Directory.Exists("./etc") ? "./etc" : "../etc",
+            TrustedClientIpHeader = Get("TRUSTED_CLIENT_IP_HEADER").Trim(),
+            TrustedProxyCount = Math.Max(1, GetInt("TRUSTED_PROXY_COUNT"))
         };
     }
 

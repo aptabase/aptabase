@@ -181,6 +181,8 @@ The application uses ASP.NET Core rate limiting with policies:
 
 Login and registration emails are also limited to 3 per 15 minutes per recipient (`LoginEmailGuard`), and `SIGNIN_EMAIL_DISABLED_FOR` turns them off for specific addresses.
 
+The per-IP policies read the address from `TRUSTED_CLIENT_IP_HEADER`. Behind BunnyCDN it must be `X-Real-IP`, which Bunny always overwrites; when unset, the address can be forged. `ClientIpHeaderMonitor` logs an error when the header is missing or invalid.
+
 ### Background Jobs
 
 Several `IHostedService` implementations handle periodic tasks:

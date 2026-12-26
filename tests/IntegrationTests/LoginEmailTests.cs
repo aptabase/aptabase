@@ -67,7 +67,7 @@ public class LoginEmailTests
         (await SignIn($"nobody.{Guid.NewGuid()}@got.com", ip)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
     }
 
-    private static string NewIp() => $"test-{Guid.NewGuid()}";
+    private static string NewIp() => new IPAddress(Guid.NewGuid().ToByteArray()).ToString();
 
     private async Task Register(string email)
         => (await Send("/api/_auth/register", new { name = "Sansa Stark", email }, NewIp())).StatusCode.Should().Be(HttpStatusCode.OK);
