@@ -182,6 +182,7 @@ public partial class Program
         builder.Services.AddSingleton<IPrivacyQueries, PrivacyQueries>();
         builder.Services.AddSingleton<IUserHasher, DailyUserHasher>();
         builder.Services.AddSingleton<IAuthTokenManager, AuthTokenManager>();
+        builder.Services.AddPasskeys(appEnv);
         builder.Services.AddQueryApi();
         builder.Services.AddSingleton<IIngestionCache, IngestionCache>();
         builder.Services.AddSingleton<IRejectionStats, RejectionStats>();

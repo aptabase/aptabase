@@ -59,8 +59,8 @@ export function AppsProvider(props: Props) {
   if (isError) return <ErrorState />;
 
   // Connected apps is account-level: a user without apps can still have granted
-  // an application access to future ones and must be able to revoke it.
-  if (data?.length === 0 && location.pathname !== "/" && location.pathname !== "/connected-apps") {
+  // an application access to future ones and must be able to revoke it. So are passkeys.
+  if (data?.length === 0 && !["/", "/connected-apps", "/passkeys"].includes(location.pathname)) {
     return <Navigate to="/" />;
   }
 
