@@ -10,7 +10,7 @@ namespace Aptabase.Features.Authentication;
 
 public class SignInBodyRequest
 {
-    [EmailAddress]
+    [PlainEmailAddress]
     public string Email { get; set; } = "";
 }
 
@@ -19,7 +19,7 @@ public class RegisterBodyRequest
     [StringLength(40, MinimumLength = 2)]
     public string Name { get; set; } = "";
 
-    [EmailAddress]
+    [PlainEmailAddress]
     public string Email { get; set; } = "";
 }
 

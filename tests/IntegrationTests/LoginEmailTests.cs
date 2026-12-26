@@ -49,6 +49,15 @@ public class LoginEmailTests
     }
 
     [Fact]
+    public async Task An_Address_With_A_Display_Name_Is_Refused()
+    {
+        var email = $"Any Name <{DisabledEmail}>";
+
+        (await SignIn(email, NewIp())).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await Send("/api/_auth/register", new { name = "Sansa Stark", email }, NewIp())).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
     public async Task Sign_In_Is_Limited_Per_IP()
     {
         var ip = NewIp();

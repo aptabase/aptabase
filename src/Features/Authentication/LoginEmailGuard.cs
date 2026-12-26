@@ -41,17 +41,27 @@ public sealed class LoginEmailGuard : ILoginEmailGuard, IDisposable
         // Same normalization as the account lookup, so changing the case is not a new budget
         email = email.Trim().ToLower();
 
-        if (_env.IsLoginEmailDisabledFor(email))
+        // me+anything@ usually lands in the inbox of me@, so it shares its limit and its block
+        var inbox = WithoutTag(email);
+
+        if (_env.IsLoginEmailDisabledFor(email) || _env.IsLoginEmailDisabledFor(inbox))
         {
             _logger.LogWarning("Login email to {email} not sent: disabled for this address", email);
             return false;
         }
 
-        using var lease = _limiter.AttemptAcquire(email);
+        using var lease = _limiter.AttemptAcquire(inbox);
         if (!lease.IsAcquired)
             _logger.LogWarning("Login email to {email} not sent: too many requests for this address", email);
 
         return lease.IsAcquired;
+    }
+
+    private static string WithoutTag(string email)
+    {
+        var at = email.LastIndexOf('@');
+        var plus = email.IndexOf('+');
+        return plus > 0 && plus < at ? email[..plus] + email[at..] : email;
     }
 
     public void Dispose() => _limiter.Dispose();
