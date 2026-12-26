@@ -130,13 +130,13 @@ public partial class Program
                 })
             );
 
-            // Same limit as SignUp, counted separately
+            // Higher than SignUp: an office or a VPN shares one IP
             c.AddPolicy("SignIn", httpContext => RateLimitPartition.GetFixedWindowLimiter(
                 httpContext.ResolveClientIpAddress(),
                 partition => new FixedWindowRateLimiterOptions
                 {
                     AutoReplenishment = true,
-                    PermitLimit = 4,
+                    PermitLimit = 10,
                     Window = TimeSpan.FromHours(1)
                 })
             );

@@ -174,7 +174,7 @@ See `src/Properties/launchSettings.example.json` for development defaults.
 
 The application uses ASP.NET Core rate limiting with policies:
 - `SignUp` - 4 requests per hour per IP
-- `SignIn` - 4 requests per hour per IP
+- `SignIn` - 10 requests per hour per IP
 - `Stats` - 1000 requests per hour per IP
 - `EventIngestion` - 20 requests per second per IP
 - `FeatureFlags` - 10 requests per second per IP

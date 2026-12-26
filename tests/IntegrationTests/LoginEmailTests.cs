@@ -61,7 +61,7 @@ public class LoginEmailTests
     public async Task Sign_In_Is_Limited_Per_IP()
     {
         var ip = NewIp();
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 10; i++)
             (await SignIn($"nobody.{Guid.NewGuid()}@got.com", ip)).StatusCode.Should().Be(HttpStatusCode.NotFound);
 
         (await SignIn($"nobody.{Guid.NewGuid()}@got.com", ip)).StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
