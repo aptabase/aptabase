@@ -173,6 +173,7 @@ public partial class Program
         });
 
         builder.Services.AddSingleton(appEnv);
+        builder.Services.AddSingleton<ClientIpHeaderMonitor>();
         builder.Services.AddHealthChecks();
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddSingleton<ILoginEmailGuard, LoginEmailGuard>();

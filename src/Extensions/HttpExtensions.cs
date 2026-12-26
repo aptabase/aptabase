@@ -1,6 +1,5 @@
 using System.Net;
 using Aptabase.Features;
-using Microsoft.Extensions.Primitives;
 
 namespace Microsoft.AspNetCore.Http;
 
@@ -13,7 +12,8 @@ public static class HttpContextExtensions
             httpContext.Request.Headers,
             httpContext.Connection.RemoteIpAddress,
             env?.TrustedClientIpHeader,
-            env?.TrustedProxyCount ?? 1);
+            env?.TrustedProxyCount ?? 1,
+            problem => (httpContext.RequestServices?.GetService(typeof(ClientIpHeaderMonitor)) as ClientIpHeaderMonitor)?.Report(env!.TrustedClientIpHeader, problem));
     }
 
     public static async Task EnsureSuccessWithLog(this HttpResponseMessage response, ILogger logger)
@@ -29,20 +29,20 @@ public static class HttpContextExtensions
 
 public static class ClientIpResolver
 {
-    public static string Resolve(IHeaderDictionary headers, IPAddress? remoteAddress, string? trustedHeader, int trustedProxyCount)
+    public static string Resolve(IHeaderDictionary headers, IPAddress? remoteAddress, string? trustedHeader, int trustedProxyCount, Action<string>? onProblem = null)
     {
         if (!string.IsNullOrWhiteSpace(trustedHeader))
         {
-            if (headers.TryGetValue(trustedHeader, out var trusted) && !StringValues.IsNullOrEmpty(trusted))
+            var entries = headers[trustedHeader].ToString().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (entries.Length > 0)
             {
-                var entries = trusted.ToString().Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
-                if (entries.Length > 0)
-                {
-                    var index = Math.Max(0, entries.Length - Math.Max(1, trustedProxyCount));
-                    return StripPort(entries[index]);
-                }
+                var index = Math.Max(0, entries.Length - Math.Max(1, trustedProxyCount));
+                var address = StripPort(entries[index]);
+                if (IPAddress.TryParse(address, out _))
+                    return address;
             }
 
+            onProblem?.Invoke(entries.Length == 0 ? "missing" : "not a valid IP address");
             return remoteAddress?.ToString() ?? "";
         }
 

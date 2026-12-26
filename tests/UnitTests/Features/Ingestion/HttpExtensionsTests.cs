@@ -98,4 +98,23 @@ public class HttpExtensionsTests
 
         Assert.Equal("203.0.113.9", value);
     }
+
+    [Theory]
+    [InlineData(null, "203.0.113.5", "missing")]
+    [InlineData("", "203.0.113.5", "missing")]
+    [InlineData("not-an-ip", "203.0.113.5", "not a valid IP address")]
+    [InlineData("203.0.113.9", "203.0.113.9", null)]
+    [InlineData("2001:db8::1", "2001:db8::1", null)]
+    public void UnusableTrustedHeaderIsReportedAndFallsBackToConnectionAddress(string? header, string expected, string? expectedProblem)
+    {
+        var headers = Headers(("Cf-Connecting-Ip", "203.0.113.1"));
+        if (header is not null)
+            headers.Append("X-Real-IP", header);
+
+        string? problem = null;
+        var value = ClientIpResolver.Resolve(headers, Remote, "X-Real-IP", 1, p => problem = p);
+
+        Assert.Equal(expected, value);
+        Assert.Equal(expectedProblem, problem);
+    }
 }
