@@ -173,6 +173,7 @@ public partial class Program
         });
 
         builder.Services.AddSingleton(appEnv);
+        builder.Services.AddSingleton<ClientIpHeaderMonitor>();
         builder.Services.AddHealthChecks();
         builder.Services.AddScoped<IAuthService, AuthService>();
         builder.Services.AddSingleton<ILoginEmailGuard, LoginEmailGuard>();
@@ -256,6 +257,9 @@ public partial class Program
         }
 
         var app = builder.Build();
+
+        if (appEnv.IsProduction && string.IsNullOrEmpty(appEnv.TrustedClientIpHeader))
+            app.Logger.LogWarning("TRUSTED_CLIENT_IP_HEADER is not set. Client addresses are taken from unverified request headers, so per-IP rate limits can be bypassed by anyone who sets them.");
         
         app.UseResponseCompression();
 
