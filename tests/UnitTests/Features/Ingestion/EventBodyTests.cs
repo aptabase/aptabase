@@ -67,4 +67,51 @@ public class EventBodyTests
         stringProps["type"]!.GetValue<string>().Should().Be("ERROR");
         stringProps["value"]!.GetValue<string>().Should().Be("123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789012345678901234567...");
     }
+
+    [Theory]
+    [InlineData("0", "0")]
+    [InlineData("-42", "-42")]
+    [InlineData("19.90", "19.90")]
+    [InlineData("1.5e3", "1500")]
+    [InlineData("12345678901234567890", "12345678901234567890")]
+    [InlineData("79228162514264337593543950335", "79228162514264337593543950335")]
+    [InlineData("1e29", "1E+29")]
+    [InlineData("-1e29", "-1E+29")]
+    [InlineData("3.4e38", "3.4E+38")]
+    public void SplitProps_should_keep_numbers_as_numbers(string json, string stored)
+    {
+        var body = new EventBody { Props = JsonDocument.Parse($"{{\"score\":{json}}}") };
+
+        var (stringProps, numericProps) = body.SplitProps();
+        stringProps.Count.Should().Be(0);
+        numericProps.ToJsonString().Should().Be($"{{\"score\":{stored}}}");
+    }
+
+    [Theory]
+    [InlineData("3.5e38")]
+    [InlineData("-3.5e38")]
+    [InlineData("1e308")]
+    [InlineData("1e400")]
+    public void SplitProps_should_leave_out_numbers_the_queries_cant_hold(string json)
+    {
+        var body = new EventBody { Props = JsonDocument.Parse($"{{\"level\":7,\"name\":\"Bob\",\"score\":{json}}}") };
+
+        var (stringProps, numericProps) = body.SplitProps();
+        stringProps.ToJsonString().Should().Be("{\"name\":\"Bob\"}");
+        numericProps.ToJsonString().Should().Be("{\"level\":7}");
+    }
+
+    [Theory]
+    [InlineData("{\"late\":1,\"late\":2}", "{}", "{\"late\":2}")]
+    [InlineData("{\"late\":\"a\",\"b\":\"x\",\"late\":\"c\"}", "{\"b\":\"x\",\"late\":\"c\"}", "{}")]
+    [InlineData("{\"late\":1,\"late\":\"yes\"}", "{\"late\":\"yes\"}", "{}")]
+    [InlineData("{\"late\":true,\"late\":2}", "{}", "{\"late\":2}")]
+    public void SplitProps_should_keep_the_last_value_of_a_repeated_key(string json, string strings, string numbers)
+    {
+        var body = new EventBody { Props = JsonDocument.Parse(json) };
+
+        var (stringProps, numericProps) = body.SplitProps();
+        stringProps.ToJsonString().Should().Be(strings);
+        numericProps.ToJsonString().Should().Be(numbers);
+    }
 }

@@ -108,7 +108,9 @@ public class EventsController : Controller
 
         var clientIp = HttpContext.ResolveClientIpAddress();
         var location = _geoIP.GetClientLocation(HttpContext);
-        var trackingEvents = validEvents.Select(e => NewTrackingEvent(app.Id, location.CountryCode, location.RegionName, clientIp, userAgent ?? "", e));
+
+        // Convert them all before buffering any. If one fails, none is stored, so a retry doesn't store some twice.
+        var trackingEvents = validEvents.Select(e => NewTrackingEvent(app.Id, location.CountryCode, location.RegionName, clientIp, userAgent ?? "", e)).ToArray();
 
         _buffer.AddRange(ref trackingEvents);
 
