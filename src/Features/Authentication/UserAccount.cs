@@ -23,10 +23,9 @@ public class UserAccount
         Email = identity.Email;
     }
 
-    private static MD5 md5 = MD5.Create();
     private string GetAvatarUrl()
     {
-        var hash = md5.ComputeHash(Encoding.UTF8.GetBytes(Email.Trim().ToLower()));
+        var hash = MD5.HashData(Encoding.UTF8.GetBytes(Email.Trim().ToLower()));
         var sb = new StringBuilder();
         foreach (var b in hash)
             sb.Append(b.ToString("x2"));
