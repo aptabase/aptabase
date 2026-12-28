@@ -129,7 +129,17 @@ export function liveRecentSessions(params: QueryParams): Promise<LiveRecentSessi
   return api.get<LiveRecentSession[]>(`/_stats/live-sessions`, params);
 }
 
-export function historicalSessions(params: QueryParams): Promise<LiveRecentSession[]> {
+export type SessionSortBy = "duration" | "events";
+export type SortDirection = "asc" | "desc";
+
+export type HistoricalSessionsParams = QueryParams & {
+  sortBy?: SessionSortBy;
+  sortDirection?: SortDirection;
+  sortValueFrom?: number;
+  sortValueTo?: number;
+};
+
+export function historicalSessions(params: HistoricalSessionsParams): Promise<LiveRecentSession[]> {
   return api.get<LiveRecentSession[]>(`/_stats/historical-sessions`, params);
 }
 

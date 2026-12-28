@@ -195,6 +195,28 @@ public class QueryParams : IAppScopedRequest
     }
 }
 
+public enum SessionSortBy
+{
+    Duration,
+    Events
+}
+
+public enum SortDirection
+{
+    Asc,
+    Desc
+}
+
+public class HistoricalSessionsParams : QueryParams
+{
+    public SessionSortBy? SortBy { get; set; }
+    public SortDirection? SortDirection { get; set; }
+
+    // Pagination cursor when sorting by a column: the SortBy value of a session, paired with SessionId.
+    public ulong? SortValueFrom { get; set; }
+    public ulong? SortValueTo { get; set; }
+}
+
 [ApiController, IsAuthenticated, HasReadAccessToApp]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 [EnableRateLimiting("Stats")]
@@ -354,39 +376,55 @@ public class StatsController : Controller
         return Ok(row);
     }
 
+    // Pages are addressed by a cursor: a value paired with a sessionId. The value is the start time
+    // (startDate/endDate), or the sorted column when sortBy is set (sortValueFrom/sortValueTo).
+    // A "from" cursor returns the sessions right after it in ascending order, a "to" cursor the ones
+    // right before it in descending order. sortDirection only decides which end the first page is on.
     [HttpGet("/api/_stats/historical-sessions")]
-    public async Task<IActionResult> HistoricalSessions([FromQuery] QueryParams body, CancellationToken cancellationToken)
+    public async Task<IActionResult> HistoricalSessions([FromQuery] HistoricalSessionsParams body, CancellationToken cancellationToken)
     {
         var hasStartDate = body.StartDate is not null;
         var hasEndDate = body.EndDate is not null;
+        var hasSortValueFrom = body.SortValueFrom is not null;
+        var hasSortValueTo = body.SortValueTo is not null;
         var hasSessionId = !string.IsNullOrWhiteSpace(body.SessionId);
 
+        if (body.SortBy is null && (body.SortDirection is not null || hasSortValueFrom || hasSortValueTo))
+            return InvalidCursor(nameof(HistoricalSessionsParams.SortBy), "sortBy is required when sortDirection, sortValueFrom or sortValueTo is provided.");
+
+        if (body.SortBy is not null && (hasStartDate || hasEndDate))
+            return InvalidCursor(nameof(HistoricalSessionsParams.SortBy), "startDate and endDate cannot be combined with sortBy; use sortValueFrom or sortValueTo as the pagination cursor.");
+
         if (hasStartDate && hasEndDate)
-        {
-            ModelState.AddModelError(nameof(QueryParams.EndDate), "startDate and endDate cannot be combined; pass at most one pagination cursor paired with sessionId.");
-            return BadRequest(new ValidationProblemDetails(ModelState) { Status = StatusCodes.Status400BadRequest });
-        }
+            return InvalidCursor(nameof(QueryParams.EndDate), "startDate and endDate cannot be combined; pass at most one pagination cursor paired with sessionId.");
 
-        if ((hasStartDate || hasEndDate) && !hasSessionId)
-        {
-            ModelState.AddModelError(nameof(QueryParams.SessionId), "sessionId is required when startDate or endDate is provided.");
-            return BadRequest(new ValidationProblemDetails(ModelState) { Status = StatusCodes.Status400BadRequest });
-        }
+        if (hasSortValueFrom && hasSortValueTo)
+            return InvalidCursor(nameof(HistoricalSessionsParams.SortValueTo), "sortValueFrom and sortValueTo cannot be combined; pass at most one pagination cursor paired with sessionId.");
 
-        if (!hasStartDate && !hasEndDate && hasSessionId)
-        {
-            ModelState.AddModelError(nameof(QueryParams.SessionId), "startDate or endDate is required when sessionId is provided.");
-            return BadRequest(new ValidationProblemDetails(ModelState) { Status = StatusCodes.Status400BadRequest });
-        }
+        var hasCursor = hasStartDate || hasEndDate || hasSortValueFrom || hasSortValueTo;
+
+        if (hasCursor && !hasSessionId)
+            return InvalidCursor(nameof(QueryParams.SessionId), "sessionId is required when a pagination cursor is provided.");
+
+        if (!hasCursor && hasSessionId)
+            return InvalidCursor(nameof(QueryParams.SessionId), "a pagination cursor is required when sessionId is provided.");
 
         var query = body.Parse();
 
-        var row = await _queryClient.NamedQueryAsync<LiveRecentSession>("historical_sessions__v1", new
+        var direction = body.SortDirection ?? SortDirection.Desc;
+        if (hasCursor)
+            direction = hasStartDate || hasSortValueFrom ? SortDirection.Asc : SortDirection.Desc;
+
+        var row = await _queryClient.NamedQueryAsync<LiveRecentSession>("historical_sessions__v2", new
         {
             app_id = query.AppId,
             session_id = hasSessionId ? query.SessionId : null,
             date_from = query.DateFrom?.ToString("yyyy-MM-dd HH:mm:ss"),
             date_to = query.DateTo?.ToString("yyyy-MM-dd HH:mm:ss"),
+            sort_by = body.SortBy?.ToString(),
+            sort_direction = direction.ToString(),
+            sort_value_from = body.SortValueFrom,
+            sort_value_to = body.SortValueTo,
             event_name = query.EventName,
             os_name = query.OsName,
             app_version = query.AppVersion,
@@ -394,6 +432,12 @@ public class StatsController : Controller
         }, cancellationToken);
 
         return Ok(row);
+    }
+
+    private BadRequestObjectResult InvalidCursor(string key, string message)
+    {
+        ModelState.AddModelError(key, message);
+        return BadRequest(new ValidationProblemDetails(ModelState) { Status = StatusCodes.Status400BadRequest });
     }
 
     private async Task<KeyMetricsRow> GetKeyMetrics(QueryArgs args, CancellationToken cancellationToken)
