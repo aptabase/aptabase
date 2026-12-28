@@ -209,6 +209,9 @@ public class AuthService : IAuthService
             DELETE FROM public.user_providers 
             WHERE user_id = @userId;
 
+            DELETE FROM public.user_passkeys
+            WHERE user_id = @userId;
+
             DELETE FROM public.subscriptions 
             WHERE owner_id = @userId;
 

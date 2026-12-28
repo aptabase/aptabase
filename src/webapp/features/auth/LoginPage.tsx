@@ -7,6 +7,8 @@ import { LegalNotice } from "./LegalNotice";
 import { RegionSwitch } from "./RegionSwitch";
 import { SignInWithGitHub } from "./SignInWithGitHub";
 import { SignInWithGoogle } from "./SignInWithGoogle";
+import { SignInWithPasskey } from "./SignInWithPasskey";
+import { isPasskeySupported } from "./passkeys";
 import { Logo } from "./Logo";
 import { Button } from "@components/Button";
 import { TextInput } from "@components/TextInput";
@@ -77,7 +79,8 @@ export function Component() {
   const isConsent = params.get("consent") === "1";
 
   const providers = useOAuthProviders();
-  const showOAuth = providers.github || providers.google;
+  const showPasskey = isPasskeySupported();
+  const showAlternatives = showPasskey || providers.github || providers.google;
 
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -104,11 +107,12 @@ export function Component() {
               Sign in to continue connecting an application. If you use the email link, open it in this browser.
             </p>
           )}
-          {showOAuth && (
+          {showAlternatives && (
             <>
               <div className="space-y-2">
                 {providers.github && <SignInWithGitHub />}
                 {providers.google && <SignInWithGoogle />}
+                {showPasskey && <SignInWithPasskey />}
               </div>
 
               <div className="relative my-4">

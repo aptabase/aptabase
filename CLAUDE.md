@@ -85,7 +85,7 @@ dotnet test /p:CollectCoverage=true /p:CoverletOutputFormat=opencover
 
 The backend uses **feature-based organization** where each feature is self-contained in `src/Features/`:
 
-- `Features/Authentication/` - Auth, OAuth (GitHub, Google), session management
+- `Features/Authentication/` - Auth, OAuth (GitHub, Google), passkeys, session management
 - `Features/Apps/` - App creation, management, API keys
 - `Features/Stats/` - Analytics queries and aggregations
 - `Features/Ingestion/` - Event ingestion pipeline with buffering

@@ -4,7 +4,7 @@ import { isBillingEnabled } from "@features/env";
 import { useGrants } from "@features/oauth/grants";
 import { ThemeToggle } from "@features/theme";
 import { Menu, Transition } from "@headlessui/react";
-import { IconCreditCard, IconDoorExit, IconPlugConnected } from "@tabler/icons-react";
+import { IconCreditCard, IconDoorExit, IconFingerprint, IconPlugConnected } from "@tabler/icons-react";
 import React, { Fragment } from "react";
 import { Link } from "react-router-dom";
 import { twMerge } from "tailwind-merge";
@@ -94,6 +94,11 @@ export function UserMenu(props: Props) {
               </MenuItem>
             </>
           )}
+          <Divider />
+          <MenuItem href="/passkeys">
+            <IconFingerprint className="w-4 h-4" />
+            <span>Passkeys</span>
+          </MenuItem>
           <Divider />
           <MenuItem href="#" onClick={signOut}>
             <IconDoorExit className="w-4 h-4" />
