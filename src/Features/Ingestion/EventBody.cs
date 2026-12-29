@@ -64,8 +64,15 @@ public class EventBody
             // Sort by key to ensure consistent order might be useful in future!
             foreach (var property in Props.RootElement.EnumerateObject().OrderBy(x => x.Name))
             {
+                // JSON allows a key more than once: the last value wins, whatever its type
+                stringValues.Remove(property.Name);
+                numericValues.Remove(property.Name);
+
                 if (property.Value.ValueKind == JsonValueKind.Number)
-                    numericValues.Add(property.Name, property.Value.GetDecimal());
+                {
+                    if (ToNumericValue(property.Value) is { } number)
+                        numericValues.Add(property.Name, number);
+                }
                 else if (property.Value.ValueKind == JsonValueKind.String)
                 {
                     var propertyValue = property.Value.GetString() ?? "";
@@ -87,6 +94,16 @@ public class EventBody
         }
 
         return (stringValues, numericValues);
+    }
+
+    // The queries read numeric props as Float32. Anything larger becomes infinity there and
+    // ruins the Max and Sum of the prop, so it's left out.
+    private static JsonNode? ToNumericValue(JsonElement value)
+    {
+        if (value.TryGetDecimal(out var number))
+            return number;
+
+        return value.TryGetDouble(out var large) && Math.Abs(large) <= float.MaxValue ? large : null;
     }
 
     public (bool, string) IsValid(ILogger logger)

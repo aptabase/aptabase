@@ -89,6 +89,27 @@ public class IngestionTests
     }
 
     [Fact]
+    public async Task Huge_Numbers_And_Repeated_Keys_Dont_Fail_The_Batch()
+    {
+        var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());
+
+        // Props can also be sent as stringified JSON, which lets these through as written
+        var client = new IngestionClient(_fixture.CreateClient(), app.AppKey);
+        var code = await client.TrackEvents([
+            (DateTime.UtcNow, "App Started", null),
+            (DateTime.UtcNow, "Level Up", "{\"score\":1e29}"),
+            (DateTime.UtcNow, "Level Up", "{\"score\":1e300}"),
+            (DateTime.UtcNow, "Checked In", "{\"late\":1,\"late\":2}"),
+        ]);
+        code.Should().Be(HttpStatusCode.OK);
+
+        await _eventWritter.FlushEvents();
+
+        var count = await _fixture.UserA.CountEvents(app.Id, "24h");
+        count.Should().Be(4);
+    }
+
+    [Fact]
     public async Task Cant_Ingest_More_Than_25_Events_In_Batch()
     {
         var app = await _fixture.UserA.CreateApp(Guid.NewGuid().ToString());

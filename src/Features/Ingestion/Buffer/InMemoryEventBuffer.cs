@@ -4,7 +4,6 @@ public interface IEventBuffer
 {
     void Add(ref TrackingEvent @event);
     void AddRange(ref TrackingEvent[] events);
-    void AddRange(ref IEnumerable<TrackingEvent> events);
     TrackingEvent[] TakeAll();
 }
 
@@ -22,14 +21,6 @@ public class InMemoryEventBuffer : IEventBuffer
     }
 
     public void AddRange(ref TrackingEvent[] events)
-    {
-        lock (_lock)
-        {
-            _buffer.AddRange(events);
-        }
-    }
-
-    public void AddRange(ref IEnumerable<TrackingEvent> events)
     {
         lock (_lock)
         {
